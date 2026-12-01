@@ -1,0 +1,522 @@
+// ==========================================
+// SquadUp — Prisma Schema
+// ==========================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// ---- Enums ----
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// ---- Models ----
+
+model User {
+  id           String          @id @default(uuid()) 
+  firebaseUid  String?         @unique
+  email        String          @unique
+  password     String
+  name         String
+  phone        String?
+  photo        String?
+  role         String        @default("PLAYER")
+  city         String?
+  country      String?
+  bio          String?
+  preferredFoot String?
+  position     String?
+  height       Float?
+  weight       Float?
+  dateOfBirth  DateTime?
+  jerseyNumber Int?
+  instagram    String?
+  facebook     String?
+  isVerified   Boolean         @default(false)
+  isSuspended  Boolean         @default(false)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  // Relations
+  captainedTeams   Team[]            @relation("TeamCaptain")
+  teamPlayers      TeamPlayer[]
+  matchEvents      MatchEvent[]
+  createdCommunities Community[]     @relation("CommunityCreator")
+  communityMembers CommunityMember[]
+  referee          Referee?
+  payments         Payment[]
+  quickMatches     QuickMatch[]
+  conversationParticipants ConversationParticipant[]
+  sentDirectMessages       DirectMessage[]
+
+  @@index([firebaseUid])
+  @@index([email])
+  @@map("users")
+}
+
+model Community {
+  id              String   @id @default(uuid()) 
+  name            String
+  logo            String?
+  banner          String?
+  description     String?
+  city            String
+  country         String
+  createdById     String   
+  isActive        Boolean  @default(true)
+  memberCount     Int      @default(0)
+  tournamentCount Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  createdBy   User              @relation("CommunityCreator", fields: [createdById], references: [id])
+  members     CommunityMember[]
+  tournaments Tournament[]
+  teams       Team[]
+  venues      Venue[]
+  conversations Conversation[]
+
+  @@index([createdById])
+  @@index([city, country])
+  @@map("communities")
+}
+
+model CommunityMember {
+  id          String        @id @default(uuid()) 
+  userId      String        
+  communityId String        
+  role        String @default("MEMBER")
+  joinedAt    DateTime      @default(now())
+
+  // Relations
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, communityId])
+  @@index([communityId])
+  @@map("community_members")
+}
+
+model Tournament {
+  id                   String               @id @default(uuid()) 
+  communityId          String?              
+  name                 String
+  logo                 String?
+  banner               String?
+  description          String?
+  venue                String?
+  ground               String?
+  startDate            DateTime
+  endDate              DateTime?
+  startTime            String?
+  entryFee             Float                @default(0)
+  prizePool            Float                @default(0)
+  maxTeams             Int                  @default(16)
+  minTeams             Int                  @default(4)
+  registrationDeadline DateTime
+  rules                String?
+  format               String     @default("LEAGUE")
+  visibility           String @default("PUBLIC")
+  status               String     @default("DRAFT")
+  customFormat         String?
+  registeredTeams      Int                  @default(0)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  // Relations
+  community       Community?       @relation(fields: [communityId], references: [id], onDelete: SetNull)
+  tournamentTeams TournamentTeam[]
+  matches         Match[]
+  groups          Group[]
+  payments        Payment[]
+
+  @@index([communityId])
+  @@index([status])
+  @@index([format])
+  @@map("tournaments")
+}
+
+model Team {
+  id          String  @id @default(uuid()) 
+  name        String
+  logo        String?
+  jersey      String?
+  captainId   String  
+  communityId String? 
+  isVerified  Boolean @default(false)
+  isSuspended Boolean @default(false)
+  city        String?
+  playerCount Int     @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  captain         User             @relation("TeamCaptain", fields: [captainId], references: [id], onDelete: Cascade)
+  community       Community?       @relation(fields: [communityId], references: [id], onDelete: SetNull)
+  players         TeamPlayer[]
+  tournamentTeams TournamentTeam[]
+  homeMatches     Match[]          @relation("HomeTeam")
+  awayMatches     Match[]          @relation("AwayTeam")
+  matchEvents     MatchEvent[]
+  payments        Payment[]
+
+  @@index([captainId])
+  @@index([communityId])
+  @@map("teams")
+}
+
+model TeamPlayer {
+  id           String          @id @default(uuid()) 
+  teamId       String          
+  playerId     String?         
+  playerName   String?         
+  playerEmail  String?         
+  jerseyNumber Int?
+  position     String?
+  isActive     Boolean         @default(true)
+  joinedAt     DateTime        @default(now())
+
+  // Relations
+  team   Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player User? @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  matchEvents MatchEvent[]
+  matchStats  TeamPlayerMatchStat[]
+
+  @@unique([teamId, playerId])
+  @@index([teamId])
+  @@index([playerId])
+  @@index([playerEmail])
+  @@map("team_players")
+}
+
+model TournamentTeam {
+  id             String             @id @default(uuid()) 
+  tournamentId   String             
+  teamId         String             
+  groupId        String?            
+  status         String @default("PENDING")
+  seed           Int?
+  played         Int                @default(0)
+  won            Int                @default(0)
+  drawn          Int                @default(0)
+  lost           Int                @default(0)
+  goalsFor       Int                @default(0)
+  goalsAgainst   Int                @default(0)
+  goalDifference Int                @default(0)
+  points         Int                @default(0)
+  fairPlayPoints Int                @default(0)
+  form           String           @default("[]")
+  registeredAt   DateTime           @default(now())
+
+  // Relations
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team       Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  group      Group?     @relation(fields: [groupId], references: [id])
+
+  @@unique([tournamentId, teamId])
+  @@index([tournamentId])
+  @@index([groupId])
+  @@index([status])
+  @@map("tournament_teams")
+}
+
+model Match {
+  id           String      @id @default(uuid()) 
+  tournamentId String      
+  homeTeamId   String      
+  awayTeamId   String      
+  refereeId    String?     
+  venueId      String?     
+  homeScore    Int         @default(0)
+  awayScore    Int         @default(0)
+  status       String @default("SCHEDULED")
+  round        Int         @default(1)
+  stage        String      @default("GROUP")
+  matchDay     Int?
+  groupId      String?     
+  scheduledAt  DateTime
+  startedAt    DateTime?
+  endedAt      DateTime?
+  createdAt    DateTime    @default(now())
+
+  // Relations
+  tournament      Tournament            @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  homeTeam        Team                  @relation("HomeTeam", fields: [homeTeamId], references: [id], onDelete: Cascade)
+  awayTeam        Team                  @relation("AwayTeam", fields: [awayTeamId], references: [id], onDelete: Cascade)
+  referee         Referee?              @relation(fields: [refereeId], references: [id], onDelete: SetNull)
+  venue           Venue?                @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  group           Group?                @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  events          MatchEvent[]
+  teamPlayerStats TeamPlayerMatchStat[]
+
+  @@index([tournamentId])
+  @@index([homeTeamId])
+  @@index([awayTeamId])
+  @@index([status])
+  @@index([groupId])
+  @@map("matches")
+}
+
+model MatchEvent {
+  id           String         @id @default(uuid()) 
+  matchId      String         
+  playerId     String?         
+  teamPlayerId String?
+  teamId       String         
+  type         String
+  minute       Int
+  notes        String?
+  createdAt    DateTime       @default(now())
+
+  // Relations
+  match      Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  player     User?       @relation(fields: [playerId], references: [id], onDelete: SetNull)
+  teamPlayer TeamPlayer? @relation(fields: [teamPlayerId], references: [id], onDelete: SetNull)
+  team       Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([matchId])
+  @@index([playerId])
+  @@index([teamPlayerId])
+  @@map("match_events")
+}
+
+model TeamPlayerMatchStat {
+  id           String     @id @default(uuid())
+  matchId      String
+  teamPlayerId String
+  rating       Float      @default(6.0)
+  isPotm       Boolean    @default(false)
+  
+  match        Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  teamPlayer   TeamPlayer @relation(fields: [teamPlayerId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, teamPlayerId])
+  @@index([matchId])
+  @@index([teamPlayerId])
+  @@map("team_player_match_stats")
+}
+
+model Group {
+  id           String @id @default(uuid()) 
+  tournamentId String 
+  name         String
+  order        Int    @default(0)
+
+  // Relations
+  tournament      Tournament       @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  tournamentTeams TournamentTeam[]
+  matches         Match[]
+
+  @@index([tournamentId])
+  @@map("groups")
+}
+
+model Venue {
+  id             String   @id @default(uuid()) 
+  name           String
+  address        String
+  price          Float    @default(0)
+  availableTimes String?
+  photos         String @default("[]")
+  mapUrl         String?
+  capacity       Int?
+  hasParking     Boolean  @default(false)
+  communityId    String?  
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  community Community? @relation(fields: [communityId], references: [id])
+  matches   Match[]
+
+  @@index([communityId])
+  @@map("venues")
+}
+
+model Referee {
+  id                String   @id @default(uuid()) 
+  userId            String   @unique 
+  matchesOfficiated Int      @default(0)
+  rating            Float    @default(0)
+  isSuspended       Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matches Match[]
+
+  @@map("referees")
+}
+
+model Payment {
+  id            String        @id @default(uuid()) 
+  userId        String        
+  tournamentId  String        
+  teamId        String        
+  amount        Float
+  method        String @default("CASH")
+  status        String @default("PENDING")
+  transactionId String?
+  receipt       String?
+  paidAt        DateTime?
+  createdAt     DateTime      @default(now())
+
+  // Relations
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team       Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tournamentId])
+  @@index([teamId])
+  @@map("payments")
+}
+
+model QuickMatch {
+  id           String             @id @default(uuid())
+  userId       String
+  teamAName    String             @default("Team A")
+  teamBName    String             @default("Team B")
+  teamAScore   Int                @default(0)
+  teamBScore   Int                @default(0)
+  halfDuration Int                @default(20)
+  playersAside Int                @default(5)
+  subsCount    Int                @default(3)
+  status       String             @default("IN_PROGRESS")
+  currentHalf  Int                @default(1)
+  potmName     String?
+  notes        String?
+  playedAt     DateTime           @default(now())
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  // Relations
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  players      QuickMatchPlayer[]
+  events       QuickMatchEvent[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("quick_matches")
+}
+
+model QuickMatchPlayer {
+  id           String     @id @default(uuid())
+  quickMatchId String
+  team         String     @default("TEAM_A")
+  name         String
+  jerseyNumber Int?
+  position     String?
+  isStarter    Boolean    @default(true)
+  isUser       Boolean    @default(false)
+  userId       String?
+
+  quickMatch   QuickMatch @relation(fields: [quickMatchId], references: [id], onDelete: Cascade)
+
+  @@index([quickMatchId])
+  @@index([userId])
+  @@map("quick_match_players")
+}
+
+model QuickMatchEvent {
+  id               String     @id @default(uuid())
+  quickMatchId     String
+  team             String     @default("TEAM_A")
+  type             String
+  minute           Int
+  playerName       String?
+  playerId         String?
+  assistPlayerName String?
+  notes            String?
+  createdAt        DateTime   @default(now())
+
+  quickMatch       QuickMatch @relation(fields: [quickMatchId], references: [id], onDelete: Cascade)
+
+  @@index([quickMatchId])
+  @@map("quick_match_events")
+}
+
+model Conversation {
+  id              String                    @id @default(uuid())
+  type            String                    @default("DIRECT") // DIRECT, CLUB_GROUP
+  title           String?
+  avatar          String?
+  communityId     String?
+  lastMessageAt   DateTime                  @default(now())
+  lastMessageText String?
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+
+  community       Community?                @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  participants    ConversationParticipant[]
+  messages        DirectMessage[]
+
+  @@index([communityId])
+  @@index([lastMessageAt])
+  @@map("conversations")
+}
+
+model ConversationParticipant {
+  id             String       @id @default(uuid())
+  conversationId String
+  userId         String
+  lastReadAt     DateTime     @default(now())
+  unreadCount    Int          @default(0)
+  createdAt      DateTime     @default(now())
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@index([conversationId])
+  @@map("conversation_participants")
+}
+
+model DirectMessage {
+  id             String       @id @default(uuid())
+  conversationId String
+  senderId       String
+  content        String
+  type           String       @default("TEXT") // TEXT, MATCH_INVITE, STAT_SHARE
+  metadata       String?
+  isRead         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@index([senderId])
+  @@index([createdAt])
+  @@map("direct_messages")
+}
+

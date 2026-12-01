@@ -1,0 +1,29 @@
+{
+  "name": "squadup",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SquadUp - Football/Futsal Community & Tournament Management Platform",
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "clean": "turbo clean",
+    "dev:api": "turbo dev --filter=@squadup/api",
+    "dev:web": "turbo dev --filter=@squadup/web",
+    "build:api": "turbo build --filter=@squadup/api",
+    "build:web": "turbo build --filter=@squadup/web",
+    "db:generate": "pnpm --filter @squadup/api exec prisma generate",
+    "db:migrate": "pnpm --filter @squadup/api exec prisma migrate dev",
+    "db:push": "pnpm --filter @squadup/api exec prisma db push",
+    "db:seed": "pnpm --filter @squadup/api exec prisma db seed",
+    "db:studio": "pnpm --filter @squadup/api exec prisma studio",
+    "cap:sync": "pnpm --filter @squadup/web exec cap sync",
+    "cap:open:android": "pnpm --filter @squadup/web exec cap open android",
+    "cap:open:ios": "pnpm --filter @squadup/web exec cap open ios"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "typescript": "^5.8.0"
+  },
+  "packageManager": "pnpm@9.15.0"
+}

@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: squadup-api
+    runtime: node
+    plan: free
+    buildCommand: pnpm install --prod=false && pnpm --filter @squadup/api exec prisma generate && pnpm --filter @squadup/api exec prisma db push && pnpm build:api
+    startCommand: pnpm --filter @squadup/api start:prod
+    healthCheckPath: /api/docs
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: DATABASE_URL
+        value: "file:./dev.db"

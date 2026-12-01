@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Local databases and logs
+*.db
+*.db-journal
+*.log
+
+# Build output and caches
+dist/
+.turbo/
+coverage/
+
+# OS/editor files
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
