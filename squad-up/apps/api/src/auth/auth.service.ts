@@ -2,23 +2,13 @@ import { Injectable, NotFoundException, UnauthorizedException, BadRequestExcepti
 import { PrismaService } from '../prisma/prisma.service';
 import { User } from '@prisma/client';
 import { UpdateProfileDto } from './dto/update-profile.dto';
-import * as nodemailer from 'nodemailer';
 import * as bcrypt from 'bcryptjs';
 
 @Injectable()
 export class AuthService {
   private otpCache = new Map<string, { code: string, expires: number }>();
-  private transporter;
 
-  constructor(private readonly prisma: PrismaService) {
-    this.transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: 'fahadworks086@gmail.com',
-        pass: 'aiis blmb urcf kwzz',
-      },
-    });
-  }
+  constructor(private readonly prisma: PrismaService) {}
 
   async getProfile(userId: string): Promise<User> {
     const user = await this.prisma.user.findUnique({
