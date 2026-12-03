@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 
 export interface TeamInvitationEmailOptions {
@@ -12,18 +13,24 @@ export interface TeamInvitationEmailOptions {
 
 @Injectable()
 export class EmailService {
-  private readonly logger = new Logger(EmailService.name);
-  private transporter: nodemailer.Transporter;
+private readonly logger = new Logger(EmailService.name);
+private transporter: nodemailer.Transporter | null = null;
+private readonly fromAddress: string;
 
-  constructor() {
+constructor(private readonly config: ConfigService) {
+  const user = this.config.get<string>('SMTP_USER');
+  const pass = this.config.get<string>('SMTP_PASS');
+  this.fromAddress = user ?? '';
+
+  if (user && pass) {
     this.transporter = nodemailer.createTransport({
       service: 'gmail',
-      auth: {
-        user: 'fahadworks086@gmail.com',
-        pass: 'aiis blmb urcf kwzz',
-      },
+      auth: { user, pass },
     });
+  } else {
+    this.logger.warn('SMTP_USER / SMTP_PASS not set. Emails are disabled.');
   }
+}
 
   /**
    * Format friendly position label
@@ -51,6 +58,10 @@ export class EmailService {
    * Send Team Invitation Email
    */
   async sendTeamInvitationEmail(options: TeamInvitationEmailOptions): Promise<boolean> {
+    if (!this.transporter) {
+      this.logger.warn(`Email disabled. Skipping invitation to ${options.to}.`);
+      return false;
+    }
     const { to, playerName, captainName, teamName, position, city } = options;
     const formattedPos = this.formatPosition(position);
     const appUrl = `http://localhost:5173/login?email=${encodeURIComponent(to)}`;
@@ -177,7 +188,7 @@ export class EmailService {
     try {
       this.logger.log(`Sending team invitation email to ${to} for team "${teamName}"...`);
       const info = await this.transporter.sendMail({
-        from: '"SquadUp Team Invitations" <fahadworks086@gmail.com>',
+        from: `"SquadUp Team Invitations" <${this.fromAddress}>`,
         to,
         subject: `⚽ You've been drafted into ${teamName} on SquadUp!`,
         text: `Hi ${playerName}! Captain ${captainName} has added you to ${teamName} as ${formattedPos}. Join or sign in at ${appUrl} with this email to access your team.`,
@@ -195,9 +206,13 @@ export class EmailService {
    * Send OTP Code Email
    */
   async sendOtpEmail(email: string, code: string): Promise<boolean> {
+    if (!this.transporter) {
+      this.logger.warn(`Email disabled. Skipping OTP to ${email}.`);
+      return false;
+    }
     try {
       await this.transporter.sendMail({
-        from: '"SquadUp Security" <fahadworks086@gmail.com>',
+        from: `"SquadUp Security" <${this.fromAddress}>`,
         to: email,
         subject: 'Your SquadUp Login Code',
         text: `Your login code is: ${code}. It expires in 5 minutes.`,
