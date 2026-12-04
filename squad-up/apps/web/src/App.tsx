@@ -26,8 +26,14 @@ import SplashScreen from './components/common/SplashScreen';
 import SwipeBackIndicator from './components/common/SwipeBackIndicator';
 
 function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode, allowedRoles?: string[] }) {
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, isInitialized, user } = useAuthStore();
   const location = useLocation();
+
+  // Wait until the stored token has been checked. Without this, a page refresh
+  // looks "logged out" for a moment and redirects to the login page.
+  if (!isInitialized) {
+    return null;
+  }
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
