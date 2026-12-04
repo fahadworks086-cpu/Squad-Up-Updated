@@ -9,11 +9,14 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { User } from '@prisma/client';
 import { AuthService } from './auth.service';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { LoginDto } from './dto/login.dto';
+import { RegisterDto } from './dto/register.dto';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -33,36 +36,21 @@ export class AuthController {
   }
 
   @Post('login')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Login via credentials' })
   @HttpCode(HttpStatus.OK)
-  async login(@Body() body: any) {
-    const result = await this.authService.login(body);
-    return {
-      success: true,
-      ...result,
-    };
+  async login(@Body() dto: LoginDto) {
+    const result = await this.authService.login(dto);
+    return { success: true, ...result };
   }
 
   @Post('register')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Register a new player profile' })
   @HttpCode(HttpStatus.CREATED)
-  async register(@Body() body: any) {
-    const result = await this.authService.register(body);
-    return {
-      success: true,
-      ...result,
-    };
-  }
-
-  @Post('verify-otp')
-  @ApiOperation({ summary: 'Verify OTP' })
-  @HttpCode(HttpStatus.OK)
-  async verifyOtp(@Body() body: any) {
-    const result = await this.authService.verifyOtp(body);
-    return {
-      success: true,
-      ...result,
-    };
+  async register(@Body() dto: RegisterDto) {
+    const result = await this.authService.register(dto);
+    return { success: true, ...result };
   }
 
   @Put('me')
@@ -70,10 +58,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update current user profile' })
   @HttpCode(HttpStatus.OK)
-  async updateProfile(
-    @CurrentUser() user: User,
-    @Body() dto: UpdateProfileDto,
-  ) {
+  async updateProfile(@CurrentUser() user: User, @Body() dto: UpdateProfileDto) {
     return {
       success: true,
       data: await this.authService.updateProfile(user.id, dto),

@@ -15,7 +15,8 @@ import { PaymentsModule } from './payments/payments.module';
 import { QuickMatchesModule } from './quick-matches/quick-matches.module';
 import { ChatModule } from './chat/chat.module';
 import { EmailModule } from './common/email/email.module';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { APP_GUARD } from '@nestjs/core';
 
 @Module({
   imports: [
@@ -43,5 +44,6 @@ import { ThrottlerModule } from '@nestjs/throttler';
     PaymentsModule,
     EmailModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}
