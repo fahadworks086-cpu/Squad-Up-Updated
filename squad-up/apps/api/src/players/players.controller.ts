@@ -6,18 +6,31 @@ import {
   Param,
   Query,
   ParseUUIDPipe,
+  UseGuards,
+  ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiQuery,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
+import { UserRole } from '@squadup/types';
 import { PlayersService } from './players.service';
+import { AdminUpdateUserDto } from './dto/admin-update-user.dto';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuthGuard } from '../common/guards/auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+
+const ELEVATED_ROLES: string[] = [UserRole.ADMIN, UserRole.SUPER_ADMIN];
 
 @ApiTags('players')
+@ApiBearerAuth()
+@UseGuards(AuthGuard, RolesGuard)
 @Controller('players')
 export class PlayersController {
-  constructor(private readonly playersService: PlayersService) {}
+  constructor(
+    private readonly playersService: PlayersService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'List all players' })
@@ -44,53 +57,62 @@ export class PlayersController {
   }
 
   @Patch(':id/toggle-verify')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Toggle player verification badge (Admin)' })
   async toggleVerify(@Param('id', ParseUUIDPipe) id: string) {
     const data = await this.playersService.toggleVerify(id);
-    return {
-      success: true,
-      data,
-    };
+    return { success: true, data };
   }
 
   @Patch(':id/admin-update')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Update player role or status (Admin)' })
   async adminUpdateUser(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { role?: string; isVerified?: boolean; isSuspended?: boolean; city?: string },
+    @Body() body: AdminUpdateUserDto,
+    @CurrentUser() actor: any,
   ) {
+    const target = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true, role: true },
+    });
+    if (!target) {
+      throw new NotFoundException('Player not found');
+    }
+
+    if (id === actor.id && (body.role !== undefined || body.isSuspended !== undefined)) {
+      throw new ForbiddenException('You cannot change your own role or suspension status');
+    }
+
+    if (actor.role !== UserRole.SUPER_ADMIN) {
+      const touchesElevated =
+        ELEVATED_ROLES.includes(target.role) ||
+        (body.role !== undefined && ELEVATED_ROLES.includes(body.role));
+      if (touchesElevated) {
+        throw new ForbiddenException('Only a super admin can manage admin accounts');
+      }
+    }
+
     const data = await this.playersService.adminUpdateUser(id, body);
-    return {
-      success: true,
-      data,
-    };
+    return { success: true, data };
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a player by ID' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return {
-      success: true,
-      data: await this.playersService.findOne(id),
-    };
+    return { success: true, data: await this.playersService.findOne(id) };
   }
 
   @Get(':id/stats')
   @ApiOperation({ summary: 'Get player stats' })
   async getStats(@Param('id', ParseUUIDPipe) id: string) {
-    return {
-      success: true,
-      data: await this.playersService.getStats(id),
-    };
+    return { success: true, data: await this.playersService.getStats(id) };
   }
 
   @Get(':id/teams')
   @ApiOperation({ summary: "Get player's teams" })
   async getTeams(@Param('id', ParseUUIDPipe) id: string) {
-    return {
-      success: true,
-      data: await this.playersService.getTeams(id),
-    };
+    return { success: true, data: await this.playersService.getTeams(id) };
   }
 
   @Get(':id/matches')
@@ -110,4 +132,3 @@ export class PlayersController {
     return { success: true, ...result };
   }
 }
-

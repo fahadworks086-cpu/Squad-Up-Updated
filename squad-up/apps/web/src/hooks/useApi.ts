@@ -15,10 +15,10 @@ export function useApi<T>(url: string, defaultValue: T): { data: T; isLoading: b
     // Add prefix if missing
     const endpoint = url.startsWith('/') ? url : `/${url}`;
     
+    const token = localStorage.getItem('squadup_token');
+
     axios.get(`${baseURL}${endpoint}`, {
-      headers: {
-        Authorization: `Bearer ${localStorage.getItem('squadup_token') || 'dev-token'}`
-      }
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
       .then((res) => {
         if (active) {

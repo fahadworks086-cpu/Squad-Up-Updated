@@ -1,5 +1,7 @@
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 
 let counter = 0;
 export const uniqueEmail = (prefix: string) =>
@@ -22,4 +24,5 @@ export async function createUser(
 
 // Today the guard accepts the email as the bearer token.
 // After the auth fix, change ONLY this function to return a real JWT.
-export const tokenFor = (user: { email: string }) => user.email;
+export const tokenFor = (app: INestApplication, user: { id: string }) =>
+  app.get(JwtService).sign({ sub: user.id });

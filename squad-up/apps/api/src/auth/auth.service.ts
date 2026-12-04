@@ -1,199 +1,116 @@
-import { Injectable, NotFoundException, UnauthorizedException, BadRequestException, ConflictException } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { User } from '@prisma/client';
-import { UpdateProfileDto } from './dto/update-profile.dto';
+import {
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+  ForbiddenException,
+  ConflictException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Prisma, User } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { PrismaService } from '../prisma/prisma.service';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { LoginDto } from './dto/login.dto';
+import { RegisterDto } from './dto/register.dto';
+
+export type SafeUser = Omit<User, 'password'>;
+
+// Used so unknown emails take as long to reject as wrong passwords
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
 @Injectable()
 export class AuthService {
-  private otpCache = new Map<string, { code: string, expires: number }>();
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+  ) {}
 
-  constructor(private readonly prisma: PrismaService) {}
+  private sanitize(user: User): SafeUser {
+    const { password: _password, ...rest } = user;
+    return rest;
+  }
 
-  async getProfile(userId: string): Promise<User> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
+  private signToken(user: User): Promise<string> {
+    return this.jwt.signAsync({ sub: user.id });
+  }
 
+  async getProfile(userId: string): Promise<SafeUser> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('User not found');
     }
-
-    return user;
+    return this.sanitize(user);
   }
 
-  async login(body: any): Promise<{ requireOtp?: boolean; token?: string; message?: string }> {
-    const { email, password } = body;
-    
-    if (!email) {
-      throw new BadRequestException('Email is required');
+  async login(dto: LoginDto) {
+    const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
+
+    const hash = user?.password?.startsWith('$2') ? user.password : DUMMY_HASH;
+    const passwordOk = await bcrypt.compare(dto.password, hash);
+
+    if (!user || !user.password || !passwordOk) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+    if (user.isSuspended) {
+      throw new ForbiddenException('This account is suspended');
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
-    const isAdminEmail = normalizedEmail === 'fahadworks086@gmail.com' || normalizedEmail === 'admin@squadup.pk' || normalizedEmail.startsWith('admin@');
-    
-    let user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
-
-    // Handle Super Admin / Admin accounts
-    if (isAdminEmail || (user && (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN'))) {
-      const allowedMasterPasswords = ['AhmedFahad@10.', 'admin123', 'admin', 'SuperAdmin123!'];
-      let isMatch = allowedMasterPasswords.includes(password);
-      
-      if (!isMatch && user && user.password) {
-        const isBcrypt = user.password.startsWith('$2a$') || user.password.startsWith('$2b$') || user.password.startsWith('$2y$');
-        if (isBcrypt) {
-          isMatch = await bcrypt.compare(password, user.password);
-        } else {
-          isMatch = user.password === password;
-        }
-      }
-
-      if (!isMatch) {
-        throw new UnauthorizedException('Invalid admin credentials. Please verify your master password.');
-      }
-
-      if (!user) {
-        const hashedPassword = await bcrypt.hash(password || 'AhmedFahad@10.', 10);
-        user = await this.prisma.user.create({
-          data: {
-            email: normalizedEmail,
-            password: hashedPassword,
-            name: normalizedEmail === 'fahadworks086@gmail.com' ? 'Super Admin' : 'Platform Admin',
-            role: 'SUPER_ADMIN',
-            firebaseUid: `dev_${normalizedEmail.split('@')[0]}`,
-          },
-        });
-      } else if (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN') {
-        user = await this.prisma.user.update({
-          where: { id: user.id },
-          data: { role: 'SUPER_ADMIN' },
-        });
-      }
-
-      await this.linkPendingTeamMemberships(user);
-
-      return { token: user.email, message: 'Admin login successful' };
-    }
-    
-    // Auto-create demo player account only if player@squadup.pk is requested
-    if (!user && normalizedEmail === 'player@squadup.pk') {
-      const hashedPassword = await bcrypt.hash('player123', 10);
-      user = await this.prisma.user.create({
-        data: {
-          email: 'player@squadup.pk',
-          password: hashedPassword,
-          name: 'Daniyal Ahmed',
-          role: 'PLAYER',
-          position: 'PIVOT',
-          jerseyNumber: 10,
-          city: 'Lahore',
-          bio: 'Competitive futsal striker with explosive acceleration and clinical finishing.',
-          firebaseUid: 'dev_player_demo',
-        },
-      });
-    }
-
-    if (!user) {
-      throw new NotFoundException('No account found with this email. Please create your player account first.');
-    }
-
-    // Password verification for standard players
-    if (user.password) {
-      if (!password && normalizedEmail !== 'player@squadup.pk') {
-        throw new BadRequestException('Password is required');
-      }
-      if (password) {
-        const isBcrypt = user.password.startsWith('$2a$') || user.password.startsWith('$2b$') || user.password.startsWith('$2y$');
-        if (isBcrypt) {
-          const isMatch = await bcrypt.compare(password, user.password);
-          if (!isMatch) {
-            throw new UnauthorizedException('Incorrect password. Please try again.');
-          }
-        } else {
-          // Backward compatibility for legacy plain text passwords (and upgrade on success)
-          if (user.password !== password && user.password !== '') {
-            throw new UnauthorizedException('Incorrect password. Please try again.');
-          }
-          const upgradedHash = await bcrypt.hash(password, 10);
-          await this.prisma.user.update({
-            where: { id: user.id },
-            data: { password: upgradedHash },
-          });
-        }
-      }
-    } else if (password) {
-      // If user had no password previously, set it now
-      const hashedPassword = await bcrypt.hash(password, 10);
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: { password: hashedPassword },
-      });
-    }
-    
-    // Auto-link any teams this user was invited to
     await this.linkPendingTeamMemberships(user);
 
-    return { token: user.email, message: 'Login successful' };
+    return {
+      token: await this.signToken(user),
+      user: this.sanitize(user),
+      message: 'Login successful',
+    };
   }
 
-  async register(body: any): Promise<{ token: string; user: any; message?: string }> {
-    const {
-      name,
-      email,
-      password,
-      phone,
-      photo,
-      city,
-      country = 'Pakistan',
-      bio,
-      preferredFoot,
-      position,
-      height,
-      weight,
-      dateOfBirth,
-      jerseyNumber,
-      instagram,
-      facebook,
-    } = body;
-
-    if (!email || !name) {
-      throw new BadRequestException('Name and email are required');
-    }
-
-    const existingUser = await this.prisma.user.findUnique({ where: { email } });
-    if (existingUser) {
+  async register(dto: RegisterDto) {
+    const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    if (existing) {
       throw new ConflictException('An account with this email already exists');
     }
 
-    const hashedPassword = password ? await bcrypt.hash(password, 10) : '';
+    const hashedPassword = await bcrypt.hash(dto.password, 10);
 
-    const user = await this.prisma.user.create({
-      data: {
-        email: email.trim().toLowerCase(),
-        password: hashedPassword,
-        name: name.trim(),
-        phone: phone || null,
-        photo: photo || null,
-        city: city || null,
-        country: country || 'Pakistan',
-        bio: bio || null,
-        preferredFoot: preferredFoot || null,
-        position: position || null,
-        height: height ? parseFloat(height.toString()) : null,
-        weight: weight ? parseFloat(weight.toString()) : null,
-        dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
-        jerseyNumber: jerseyNumber ? parseInt(jerseyNumber.toString(), 10) : null,
-        instagram: instagram || null,
-        facebook: facebook || null,
-        role: 'PLAYER',
-        firebaseUid: `dev_${email.split('@')[0]}_${Date.now()}`,
-      },
-    });
+    let user: User;
+    try {
+      user = await this.prisma.user.create({
+        data: {
+          email: dto.email,
+          password: hashedPassword,
+          name: dto.name,
+          phone: dto.phone || null,
+          photo: dto.photo || null,
+          city: dto.city || null,
+          country: dto.country || 'Pakistan',
+          bio: dto.bio || null,
+          preferredFoot: dto.preferredFoot || null,
+          position: dto.position || null,
+          height: dto.height ? parseFloat(dto.height.toString()) : null,
+          weight: dto.weight ? parseFloat(dto.weight.toString()) : null,
+          dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
+          jerseyNumber: dto.jerseyNumber
+            ? parseInt(dto.jerseyNumber.toString(), 10)
+            : null,
+          instagram: dto.instagram || null,
+          facebook: dto.facebook || null,
+          role: 'PLAYER',
+        },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException('An account with this email already exists');
+      }
+      throw err;
+    }
 
-    // Automatically link all pending team invitations for this email address
     await this.linkPendingTeamMemberships(user);
 
-    return { token: user.email, user, message: 'Player registered successfully' };
+    return {
+      token: await this.signToken(user),
+      user: this.sanitize(user),
+      message: 'Player registered successfully',
+    };
   }
 
   /**
@@ -204,109 +121,22 @@ export class AuthService {
     const normalizedEmail = user.email.trim().toLowerCase();
 
     try {
-      // Find all team players registered with this email where playerId is null or not linked
-      const pendingInvites = await this.prisma.teamPlayer.findMany({
-        where: {
-          playerEmail: normalizedEmail,
-          playerId: null,
-        },
+      await this.prisma.teamPlayer.updateMany({
+        where: { playerEmail: normalizedEmail, playerId: null },
+        data: { playerId: user.id, playerName: user.name, isActive: true },
       });
-
-      if (pendingInvites.length > 0) {
-        await this.prisma.teamPlayer.updateMany({
-          where: {
-            playerEmail: normalizedEmail,
-            playerId: null,
-          },
-          data: {
-            playerId: user.id,
-            playerName: user.name,
-            isActive: true,
-          },
-        });
-      }
     } catch (err: any) {
       console.warn('Error linking pending team memberships:', err.message);
     }
   }
 
-  async verifyOtp(body: any): Promise<{ token: string }> {
-    const { email, code, password } = body;
-    const otpData = this.otpCache.get(email);
-
-    if (!otpData) {
-      throw new UnauthorizedException('No OTP requested or OTP expired');
-    }
-
-    if (Date.now() > otpData.expires) {
-      this.otpCache.delete(email);
-      throw new UnauthorizedException('OTP expired');
-    }
-
-    if (otpData.code !== code) {
-      throw new UnauthorizedException('Invalid OTP code');
-    }
-
-    // OTP matched, clear cache
-    this.otpCache.delete(email);
-
-    const isAdmin = email === 'fahadworks086@gmail.com';
-    
-    if (isAdmin) {
-      let user = await this.prisma.user.findUnique({ where: { email } });
-      if (!user) {
-        user = await this.prisma.user.create({
-          data: {
-            email,
-            password: 'hashed',
-            name: email.split('@')[0],
-            role: 'SUPER_ADMIN',
-            firebaseUid: `dev_${email.split('@')[0]}`,
-          }
-        });
-      } else if (user.role !== 'SUPER_ADMIN') {
-        await this.prisma.user.update({
-          where: { id: user.id },
-          data: { role: 'SUPER_ADMIN' }
-        });
-      }
-      return { token: email };
-    }
-    
-    let user = await this.prisma.user.findUnique({ where: { email } });
-    if (user) {
-      if (user.role === 'SUPER_ADMIN') {
-        await this.prisma.user.update({ where: { id: user.id }, data: { role: 'PLAYER' }});
-      }
-    } else {
-      user = await this.prisma.user.create({
-        data: {
-          email,
-          password: password || '',
-          name: email.split('@')[0],
-          role: 'PLAYER',
-          firebaseUid: `dev_${email.split('@')[0]}`,
-        }
-      });
-    }
-    
-    if (user) {
-      await this.linkPendingTeamMemberships(user);
-    }
-    
-    return { token: email };
-  }
-
-  async updateProfile(userId: string, dto: UpdateProfileDto): Promise<User> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
-
+  async updateProfile(userId: string, dto: UpdateProfileDto): Promise<SafeUser> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('User not found');
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
         ...(dto.name !== undefined && { name: dto.name }),
@@ -315,33 +145,26 @@ export class AuthService {
         ...(dto.city !== undefined && { city: dto.city }),
         ...(dto.country !== undefined && { country: dto.country }),
         ...(dto.bio !== undefined && { bio: dto.bio }),
-        ...(dto.preferredFoot !== undefined && {
-          preferredFoot: dto.preferredFoot,
-        }),
+        ...(dto.preferredFoot !== undefined && { preferredFoot: dto.preferredFoot }),
         ...(dto.position !== undefined && { position: dto.position }),
         ...(dto.height !== undefined && { height: dto.height }),
         ...(dto.weight !== undefined && { weight: dto.weight }),
         ...(dto.dateOfBirth !== undefined && {
           dateOfBirth: new Date(dto.dateOfBirth),
         }),
-        ...(dto.jerseyNumber !== undefined && {
-          jerseyNumber: dto.jerseyNumber,
-        }),
+        ...(dto.jerseyNumber !== undefined && { jerseyNumber: dto.jerseyNumber }),
         ...(dto.instagram !== undefined && { instagram: dto.instagram }),
         ...(dto.facebook !== undefined && { facebook: dto.facebook }),
       },
     });
+    return this.sanitize(updated);
   }
 
   async findByFirebaseUid(firebaseUid: string): Promise<User | null> {
-    return this.prisma.user.findUnique({
-      where: { firebaseUid },
-    });
+    return this.prisma.user.findUnique({ where: { firebaseUid } });
   }
 
   async findById(id: string): Promise<User | null> {
-    return this.prisma.user.findUnique({
-      where: { id },
-    });
+    return this.prisma.user.findUnique({ where: { id } });
   }
 }
