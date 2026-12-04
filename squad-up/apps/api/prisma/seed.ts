@@ -29,24 +29,6 @@ async function main() {
     },
   });
   console.log(`Super admin ready: ${email}`);
-
-  // Development only: demo player for the "1-Tap Demo Player" button
-  if (process.env.NODE_ENV !== 'production') {
-    await prisma.user.upsert({
-      where: { email: 'player@squadup.pk' },
-      update: {},
-      create: {
-        email: 'player@squadup.pk',
-        password: await bcrypt.hash('player123', 10),
-        name: 'Daniyal Ahmed',
-        role: 'PLAYER',
-        position: 'PIVOT',
-        jerseyNumber: 10,
-        city: 'Lahore',
-      },
-    });
-    console.log('Demo player ready (development only).');
-  }
 }
 
 main()

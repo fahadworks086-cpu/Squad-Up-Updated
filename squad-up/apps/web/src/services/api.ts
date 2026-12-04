@@ -21,7 +21,7 @@ api.interceptors.response.use(
   (response) => response.data,
   (error) => {
     const url = error.config?.url || '';
-    const isAuthEndpoint = url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/verify-otp');
+    const isAuthEndpoint = url.includes('/auth/login') || url.includes('/auth/register');
     
     if (error.response?.status === 401 && !isAuthEndpoint) {
       localStorage.removeItem('squadup_token');
@@ -37,7 +37,6 @@ api.interceptors.response.use(
 export const authApi = {
   login: (data: any) => api.post('/auth/login', data),
   register: (data: any) => api.post('/auth/register', data),
-  verifyOtp: (data: any) => api.post('/auth/verify-otp', data),
   getMe: () => api.get('/auth/me'),
   updateProfile: (data: any) => api.put('/auth/me', data),
 };

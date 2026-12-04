@@ -11,13 +11,11 @@ import {
   User, 
   Mail, 
   Lock, 
-  KeyRound, 
   ArrowRight, 
   Sparkles, 
   Zap, 
   Flame,
   CheckCircle2,
-  ChevronLeft,
   Eye,
   EyeOff,
   Trophy,
@@ -33,17 +31,16 @@ export default function LoginPage() {
   const initialTab = searchParams.get('tab') === 'admin' ? 'admin' : 'player';
 
   const [tab, setTab] = useState<'player' | 'admin'>(initialTab);
-  const [step, setStep] = useState<'login' | 'otp'>('login');
+  const [step] = useState<'login' | 'otp'>('login');
   
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [isNotRegistered, setIsNotRegistered] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
 
-  const { login, verifyOtp, isLoading } = useAuthStore();
+  const { login, logout, isLoading } = useAuthStore();
   const { addToast } = useUIStore();
   
   const location = useLocation();
@@ -56,47 +53,29 @@ export default function LoginPage() {
     }
   }, [initialEmail]);
 
-  // Demo 1-tap quick player login
+    const isAdminRole = (role?: string) => role === 'ADMIN' || role === 'SUPER_ADMIN';
+
+  const env = (import.meta as any).env;
+  const demoEmail = env.VITE_DEMO_PLAYER_EMAIL as string | undefined;
+  const demoPassword = env.VITE_DEMO_PLAYER_PASSWORD as string | undefined;
+  const showDemoLogin = !!env.DEV && !!demoEmail && !!demoPassword;
+
   const handleQuickPlayerLogin = async () => {
+    if (!demoEmail || !demoPassword) return;
     setError('');
     setIsNotRegistered(false);
     setSuccessMsg('');
     triggerHaptic('light');
-    try {
-      const res = await login('player@squadup.pk', 'player123');
-      if (res.success && !res.requireOtp) {
-        triggerHaptic('success');
-        addToast({ type: 'success', title: 'Welcome back, Daniyal Ahmed!' });
-        navigate(from, { replace: true });
-      } else {
-        setError(res.message || 'Quick demo login failed.');
-      }
-    } catch {
-      setError('Login failed. Ensure backend server is running.');
+    const res = await login(demoEmail, demoPassword);
+    if (res.success) {
+      triggerHaptic('success');
+      addToast({ type: 'success', title: 'Signed in with the demo player' });
+      navigate(from, { replace: true });
+    } else {
+      setError(res.message || 'Demo login failed.');
     }
   };
 
-  // Demo 1-tap quick admin login
-  const handleQuickAdminLogin = async () => {
-    setError('');
-    setIsNotRegistered(false);
-    setSuccessMsg('');
-    triggerHaptic('light');
-    try {
-      const res = await login('fahadworks086@gmail.com', 'AhmedFahad@10.');
-      if (res.success && !res.requireOtp) {
-        triggerHaptic('success');
-        addToast({ type: 'success', title: 'Welcome back, Super Admin!' });
-        navigate(from, { replace: true });
-      } else {
-        setError(res.message || 'Quick admin login failed.');
-      }
-    } catch {
-      setError('Login failed. Ensure backend server is running.');
-    }
-  };
-
-  // Standard Player Login Form Submit
   const handlePlayerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -109,43 +88,22 @@ export default function LoginPage() {
       setError('Please enter your player email address');
       return;
     }
-
     if (!password) {
       setError('Please enter your account password');
       return;
     }
 
-    try {
-      const res = await login(cleanEmail, password);
-      if (res.success) {
-        if (res.requireOtp) {
-          triggerHaptic('medium');
-          setSuccessMsg(`Verification code sent to ${cleanEmail}`);
-          setStep('otp');
-        } else {
-          triggerHaptic('success');
-          addToast({ type: 'success', title: 'Welcome back!', description: 'Player profile loaded successfully.' });
-          navigate(from, { replace: true });
-        }
-      } else {
-        triggerHaptic('error');
-        const errMsg = res.message || 'Invalid email or password.';
-        setError(errMsg);
-        if (errMsg.toLowerCase().includes('create') || errMsg.toLowerCase().includes('register') || errMsg.toLowerCase().includes('no account') || errMsg.toLowerCase().includes('not found')) {
-          setIsNotRegistered(true);
-        }
-      }
-    } catch (err: any) {
+    const res = await login(cleanEmail, password);
+    if (res.success) {
+      triggerHaptic('success');
+      addToast({ type: 'success', title: 'Welcome back!', description: 'Player profile loaded successfully.' });
+      navigate(from, { replace: true });
+    } else {
       triggerHaptic('error');
-      const msg = err.response?.data?.message || 'Unable to connect to server. Please try again.';
-      setError(msg);
-      if (msg.toLowerCase().includes('create') || msg.toLowerCase().includes('register') || msg.toLowerCase().includes('not found')) {
-        setIsNotRegistered(true);
-      }
+      setError(res.message || 'Invalid email or password.');
     }
   };
 
-  // Admin Login Submit
   const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -155,57 +113,26 @@ export default function LoginPage() {
 
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) {
-      setError('Email and master password are required for admin sign in');
+      setError('Email and password are required for admin sign in');
       return;
     }
 
-    try {
-      const res = await login(cleanEmail, password);
-      if (res.success) {
-        if (res.requireOtp) {
-          triggerHaptic('medium');
-          setSuccessMsg(`Two-factor verification code dispatched to ${cleanEmail}`);
-          setStep('otp');
-        } else {
-          triggerHaptic('success');
-          addToast({ type: 'success', title: 'Admin identity authenticated!' });
-          navigate(from, { replace: true });
-        }
-      } else {
-        triggerHaptic('error');
-        setError(res.message || 'Invalid administrator credentials.');
-      }
-    } catch (err: any) {
+    const res = await login(cleanEmail, password);
+    if (!res.success) {
       triggerHaptic('error');
-      setError(err.response?.data?.message || 'Admin authentication failed. Ensure server is active.');
-    }
-  };
-
-  // Admin / Player OTP Submit
-  const handleOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    triggerHaptic('medium');
-
-    if (!otp) {
-      setError('6-Digit verification code is required');
+      setError(res.message || 'Invalid email or password.');
       return;
     }
-
-    try {
-      const res = await verifyOtp(email.trim(), otp.trim(), password);
-      if (res.success) {
-        triggerHaptic('success');
-        addToast({ type: 'success', title: 'Identity verified successfully!' });
-        navigate(from, { replace: true });
-      } else {
-        triggerHaptic('error');
-        setError(res.message || 'Invalid or expired verification code.');
-      }
-    } catch {
+    // This check is for the user experience only. The server enforces roles on every request.
+    if (!isAdminRole(useAuthStore.getState().user?.role)) {
+      logout();
       triggerHaptic('error');
-      setError('Verification code validation failed.');
+      setError('This account does not have administrator access.');
+      return;
     }
+    triggerHaptic('success');
+    addToast({ type: 'success', title: 'Admin identity authenticated!' });
+    navigate(from, { replace: true });
   };
 
   return (
@@ -512,20 +439,24 @@ export default function LoginPage() {
                     Sign In to Player Portal <ArrowRight size={16} className="ml-1" />
                   </Button>
 
-                  {/* 1-Tap Quick Demo Access */}
-                  <div className="relative py-2">
-                    <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-border/60" /></div>
-                    <div className="relative flex justify-center text-[10px] uppercase font-mono"><span className="bg-surface px-2 text-text-secondary">Or Quick Test</span></div>
-                  </div>
+                                    {showDemoLogin && (
+                    <>
+                      {/* 1-Tap Quick Demo Access */}
+                      <div className="relative py-2">
+                        <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-border/60" /></div>
+                        <div className="relative flex justify-center text-[10px] uppercase font-mono"><span className="bg-surface px-2 text-text-secondary">Or Quick Test</span></div>
+                      </div>
 
-                  <button
-                    type="button"
-                    onClick={handleQuickPlayerLogin}
-                    disabled={isLoading}
-                    className="w-full py-2.5 px-3 rounded-xl border border-border bg-background hover:bg-surface-elevated hover:border-accent/40 text-text-secondary hover:text-text-primary text-xs font-semibold flex items-center justify-center gap-2 transition-all"
-                  >
-                    <Zap size={14} className="text-accent" /> 1-Tap Demo Player Sign In (Daniyal Ahmed)
-                  </button>
+                      <button
+                        type="button"
+                        onClick={handleQuickPlayerLogin}
+                        disabled={isLoading}
+                        className="w-full py-2.5 px-3 rounded-xl border border-border bg-background hover:bg-surface-elevated hover:border-accent/40 text-text-secondary hover:text-text-primary text-xs font-semibold flex items-center justify-center gap-2 transition-all"
+                      >
+                        <Zap size={14} className="text-accent" /> Demo Player Sign In
+                      </button>
+                    </>
+                  )}
 
                   {/* Link to Signup */}
                   <div className="pt-4 border-t border-border/40 text-center">
@@ -565,7 +496,7 @@ export default function LoginPage() {
 
                   <div>
                     <Input
-                      label="Admin Master Password"
+                      label="Admin Password"
                       type={showPassword ? 'text' : 'password'}
                       placeholder="••••••••••••"
                       leftIcon={<Lock size={16} />}
@@ -591,7 +522,7 @@ export default function LoginPage() {
 
                   <div className="p-3 rounded-xl bg-background border border-border text-[11px] text-text-secondary flex items-start gap-2">
                     <Shield size={14} className="text-accent shrink-0 mt-0.5" />
-                    <span>Enter your administrator master credentials to sign in directly with full super-admin access privileges.</span>
+                    <span>Sign in with your administrator account.</span>
                   </div>
 
                   <Button
@@ -603,68 +534,7 @@ export default function LoginPage() {
                     Sign In as Administrator <ArrowRight size={16} className="ml-1" />
                   </Button>
 
-                  {/* 1-Tap Quick Demo Admin Access */}
-                  <div className="relative py-2">
-                    <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-border/60" /></div>
-                    <div className="relative flex justify-center text-[10px] uppercase font-mono"><span className="bg-surface px-2 text-text-secondary">Or Quick Test</span></div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleQuickAdminLogin}
-                    disabled={isLoading}
-                    className="w-full py-2.5 px-3 rounded-xl border border-border bg-background hover:bg-surface-elevated hover:border-accent/40 text-text-secondary hover:text-text-primary text-xs font-semibold flex items-center justify-center gap-2 transition-all"
-                  >
-                    <Zap size={14} className="text-accent" /> 1-Tap Admin Sign In (Super Admin)
-                  </button>
-                </form>
-              )}
-
-              {/* ======================================= */}
-              {/* STEP: OTP 2FA VERIFICATION              */}
-              {/* ======================================= */}
-              {step === 'otp' && (
-                <form onSubmit={handleOtpSubmit} className="space-y-4 animate-scale-in">
-                  <div className="text-center space-y-1 mb-2">
-                    <div className="w-12 h-12 rounded-full bg-accent/15 border border-accent/30 text-accent flex items-center justify-center mx-auto mb-2">
-                      <KeyRound size={22} />
-                    </div>
-                    <h3 className="font-bold text-base text-text-primary">Two-Factor Authentication</h3>
-                    <p className="text-xs text-text-secondary">Enter the 6-digit code dispatched to <strong className="text-text-primary">{email}</strong></p>
-                  </div>
-
-                  <Input
-                    label="6-Digit Verification Code"
-                    type="text"
-                    maxLength={6}
-                    placeholder="123456"
-                    className="text-center text-lg tracking-widest font-mono font-bold"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    required
-                    autoFocus
-                  />
-
-                  <Button
-                    type="submit"
-                    variant="accent"
-                    className="w-full h-11 text-sm font-extrabold shadow-[0_0_15px_rgba(0,255,102,0.3)]"
-                    isLoading={isLoading}
-                  >
-                    Confirm & Access Portal <ArrowRight size={16} className="ml-1" />
-                  </Button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStep('login');
-                      setOtp('');
-                      setError('');
-                    }}
-                    className="w-full text-xs text-text-secondary hover:text-text-primary flex items-center justify-center gap-1 pt-2"
-                  >
-                    <ChevronLeft size={14} /> Back to credentials
-                  </button>
+                  
                 </form>
               )}
 

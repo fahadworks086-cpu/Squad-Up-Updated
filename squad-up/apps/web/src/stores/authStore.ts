@@ -19,9 +19,8 @@ interface AuthState {
   isLoading: boolean;
   isInitialized: boolean;
   checkAuth: () => Promise<void>;
-  login: (email: string, password?: string) => Promise<{ success: boolean; requireOtp?: boolean; message?: string }>;
+  login: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
   register: (data: any) => Promise<{ success: boolean; message?: string }>;
-  verifyOtp: (email: string, code: string, password?: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
   setUser: (user: AuthUser) => void;
 }
@@ -39,32 +38,33 @@ export const useAuthStore = create<AuthState>((set) => ({
       return;
     }
     try {
-      const response = await authApi.getMe();
-      set({ user: response.data, isAuthenticated: true, isInitialized: true });
-    } catch (error) {
-      localStorage.removeItem('squadup_token');
+      const response: any = await authApi.getMe();
+      set({ user: response.data || response, isAuthenticated: true, isInitialized: true });
+    } catch (error: any) {
+      const status = error?.response?.status;
+      // Only drop the token when the server says it is invalid, not on network errors
+      if (status === 401 || status === 403) {
+        localStorage.removeItem('squadup_token');
+      }
       set({ user: null, isAuthenticated: false, isInitialized: true });
     }
   },
 
-  login: async (email: string, password?: string) => {
+  login: async (email: string, password: string) => {
     set({ isLoading: true });
-    
     try {
       const loginRes: any = await authApi.login({ email, password });
-      
-      if (loginRes.token) {
-        localStorage.setItem('squadup_token', loginRes.token);
-        const response: any = await authApi.getMe();
-        const user = response.data || response;
-        set({ user, isAuthenticated: true, isLoading: false });
-        return { success: true, requireOtp: false, message: loginRes.message };
+      if (!loginRes.token) {
+        set({ isLoading: false });
+        return { success: false, message: 'Login failed. Please try again.' };
       }
-      
-      set({ isLoading: false });
-      return { success: true, requireOtp: true, message: loginRes.message };
+      localStorage.setItem('squadup_token', loginRes.token);
+      const response: any = await authApi.getMe();
+      const user = response.data || response;
+      set({ user, isAuthenticated: true, isLoading: false });
+      return { success: true, message: loginRes.message };
     } catch (error: any) {
-      console.error('Login failed:', error);
+      localStorage.removeItem('squadup_token');
       set({ isLoading: false });
       const message = error.response?.data?.message || 'Login failed. Please check your credentials.';
       return { success: false, message };
@@ -85,31 +85,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ isLoading: false });
       return { success: true };
     } catch (error: any) {
-      console.error('Registration failed:', error);
       set({ isLoading: false });
       const msg = error.response?.data?.message || 'Failed to create player profile';
       return { success: false, message: msg };
-    }
-  },
-
-  verifyOtp: async (email: string, code: string, password?: string) => {
-    set({ isLoading: true });
-    
-    try {
-      const loginRes: any = await authApi.verifyOtp({ email, code, password });
-      localStorage.setItem('squadup_token', loginRes.token);
-
-      const response: any = await authApi.getMe();
-      const user = response.data || response;
-      
-      set({ user, isAuthenticated: true, isLoading: false });
-      return { success: true };
-    } catch (error: any) {
-      console.error('OTP verification failed:', error);
-      localStorage.removeItem('squadup_token');
-      set({ isLoading: false });
-      const message = error.response?.data?.message || 'Invalid or expired verification code.';
-      return { success: false, message };
     }
   },
 
