@@ -1,3 +1,4 @@
+import { GenerateFixturesDto } from './dto/generate-fixtures.dto';
 import { Controller, Get, Post, Body, Query, Param, UseGuards } from '@nestjs/common';
 import { FixturesService } from './fixtures.service';
 import { AuthGuard } from '../common/guards/auth.guard';
@@ -20,7 +21,7 @@ export class FixturesController {
 
   @Post('generate')
   @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
-  async generate(@Body() body: any) {
+  async generate(@Body() body: GenerateFixturesDto) {
     return {
       success: true,
       data: await this.fixturesService.generate(body),
