@@ -18,7 +18,7 @@ export class PaymentsController {
   @Post()
   @ApiOperation({ summary: 'Record a new payment' })
   create(@Body() createPaymentDto: CreatePaymentDto, @CurrentUser() user: any) {
-    return this.paymentsService.create(createPaymentDto, user.id).then(data => ({ success: true, data }));
+    return this.paymentsService.create(createPaymentDto, user).then(data => ({ success: true, data }));
   }
 
   @Get()
@@ -59,7 +59,7 @@ export class PaymentsController {
     @CurrentUser() user: any,
   ) {
     return this.paymentsService
-      .uploadReceipt(id, receipt, user.id)
+      .uploadReceipt(id, receipt, user)
       .then(data => ({ success: true, data }));
   }
 
@@ -70,10 +70,10 @@ export class PaymentsController {
     return this.paymentsService.getTournamentSummary(tournamentId).then(data => ({ success: true, data }));
   }
 
-  @Get(':id')
+   @Get(':id')
   @ApiOperation({ summary: 'Get a payment by ID' })
-  findOne(@Param('id') id: string) {
-    return this.paymentsService.findOne(id).then(data => ({ success: true, data }));
+  findOne(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.paymentsService.findOne(id, user).then(data => ({ success: true, data }));
   }
 
   @Patch(':id/approve')
