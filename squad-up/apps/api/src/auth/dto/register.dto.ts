@@ -1,20 +1,15 @@
 import { Transform } from 'class-transformer';
-import {
-  IsEmail,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  MaxLength,
-  MinLength,
-} from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEmail, IsNotEmpty, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import { NAME_PATTERN, ProfileFieldsDto } from './profile-fields';
 
-export class RegisterDto {
+export class RegisterDto extends ProfileFieldsDto {
   @ApiProperty({ example: 'Test Player' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
+  @Matches(NAME_PATTERN, { message: 'name may only contain letters, spaces, apostrophes, dots and hyphens' })
   name!: string;
 
   @ApiProperty({ example: 'player@example.com' })
@@ -30,19 +25,4 @@ export class RegisterDto {
   @MinLength(8)
   @MaxLength(72)
   password!: string;
-
-  // Optional profile fields: whitelisted only. Typed validation is a follow-up.
-  @ApiPropertyOptional() @IsOptional() phone?: any;
-  @ApiPropertyOptional() @IsOptional() photo?: any;
-  @ApiPropertyOptional() @IsOptional() city?: any;
-  @ApiPropertyOptional() @IsOptional() country?: any;
-  @ApiPropertyOptional() @IsOptional() bio?: any;
-  @ApiPropertyOptional() @IsOptional() preferredFoot?: any;
-  @ApiPropertyOptional() @IsOptional() position?: any;
-  @ApiPropertyOptional() @IsOptional() height?: any;
-  @ApiPropertyOptional() @IsOptional() weight?: any;
-  @ApiPropertyOptional() @IsOptional() dateOfBirth?: any;
-  @ApiPropertyOptional() @IsOptional() jerseyNumber?: any;
-  @ApiPropertyOptional() @IsOptional() instagram?: any;
-  @ApiPropertyOptional() @IsOptional() facebook?: any;
 }
