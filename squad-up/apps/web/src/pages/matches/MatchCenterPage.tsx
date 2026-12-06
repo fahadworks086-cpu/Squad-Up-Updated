@@ -103,8 +103,18 @@ export default function MatchCenterPage() {
     // Connect to websocket gateway
     const apiUrl = (import.meta as any).env.VITE_API_URL || 'http://localhost:3001/api';
     const socketUrl = apiUrl.replace('/api', '/matches');
-    const s = io(socketUrl, { transports: ['websocket'] });
+    // The server only accepts connections that present the login token. The callback is read again on every reconnect.
+    const s = io(socketUrl, {
+      transports: ['websocket'],
+      auth: (cb: (data: { token: string | null }) => void) =>
+        cb({ token: localStorage.getItem('squadup_token') }),
+    });
     setSocket(s);
+
+    s.on('connect_error', (err: Error) => {
+      // A rejected login will not fix itself by retrying.
+      if (err.message === 'Unauthorized') s.disconnect();
+    });
 
     s.on('connect', () => {
       s.emit('joinMatch', id);
