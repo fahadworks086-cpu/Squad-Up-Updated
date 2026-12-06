@@ -223,20 +223,23 @@ export class CommunitiesService {
     });
 
     let member = existing;
-
     if (!existing) {
-      member = await this.prisma.communityMember.create({
-        data: {
-          userId: user.id,
-          communityId,
-          role: CommunityRole.MEMBER,
-        },
-      });
-
-      await this.prisma.community.update({
-        where: { id: communityId },
-        data: { memberCount: { increment: 1 } },
-      });
+      try {
+        member = await this.prisma.communityMember.create({
+          data: {
+            userId: user.id,
+            communityId,
+            role: CommunityRole.MEMBER,
+          },
+        });
+      } catch (err: any) {
+        // Double tap / two devices: the unique index already admitted this user.
+        if (err?.code !== 'P2002') throw err;
+        member = await this.prisma.communityMember.findUnique({
+          where: { userId_communityId: { userId: user.id, communityId } },
+        });
+      }
+      await this.syncMemberCount(communityId);
     }
 
     // Automatically add user to the Club Group Chat
@@ -319,10 +322,7 @@ export class CommunitiesService {
       where: { userId: user.id, communityId },
     });
 
-    await this.prisma.community.update({
-      where: { id: communityId },
-      data: { memberCount: { decrement: 1 } },
-    });
+    await this.syncMemberCount(communityId);
 
     // Remove user from Club Group Chat
     const clubConvo = await this.prisma.conversation.findFirst({
@@ -435,5 +435,11 @@ export class CommunitiesService {
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  // memberCount is derived: recompute it so leaving twice (or as a non-member) cannot skew it.
+  private async syncMemberCount(communityId: string): Promise<void> {
+    const memberCount = await this.prisma.communityMember.count({ where: { communityId } });
+    await this.prisma.community.update({ where: { id: communityId }, data: { memberCount } });
   }
 }

@@ -92,8 +92,6 @@ export const teamsApi = {
   delete: (id: string) => api.delete(`/teams/${id}`),
   addPlayer: (id: string, data: any) => api.post(`/teams/${id}/players`, data),
   removePlayer: (id: string, playerId: string) => api.delete(`/teams/${id}/players/${playerId}`),
-  approveRegistration: (regId: string) => api.patch(`/teams/registrations/${regId}/approve`),
-  rejectRegistration: (regId: string) => api.patch(`/teams/registrations/${regId}/reject`),
 };
 
 // Players

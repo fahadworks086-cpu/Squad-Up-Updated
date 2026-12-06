@@ -38,7 +38,7 @@ export class TeamsService {
         captainId: user.id,
         communityId: dto.communityId || null,
         city: dto.city || communityCity,
-        playerCount: 1 + (dto.players?.length || 0),
+        playerCount: 1,
       },
     });
 
@@ -108,7 +108,8 @@ export class TeamsService {
       }
     }
 
-    return team;
+    const playerCount = await this.syncPlayerCount(team.id);
+    return { ...team, playerCount };
   }
 
   async findAll(
@@ -339,10 +340,7 @@ export class TeamsService {
         },
       });
 
-      await this.prisma.team.update({
-        where: { id: teamId },
-        data: { playerCount: { increment: 1 } },
-      });
+      await this.syncPlayerCount(teamId);
 
       if (normalizedEmail) {
         this.emailService.sendTeamInvitationEmail({
@@ -379,10 +377,7 @@ export class TeamsService {
       },
     });
 
-    await this.prisma.team.update({
-      where: { id: teamId },
-      data: { playerCount: { increment: 1 } },
-    });
+    await this.syncPlayerCount(teamId);
 
     if (normalizedEmail) {
       this.emailService.sendTeamInvitationEmail({
@@ -413,9 +408,22 @@ export class TeamsService {
       throw new NotFoundException('Team not found');
     }
 
+    // The UI sends the user id, or the roster row id for players who were invited by email
+    // and have no account yet (`tp.playerId || tp.id`), so accept either.
+    const target = await this.prisma.teamPlayer.findFirst({
+      where: {
+        teamId,
+        isActive: true,
+        OR: [{ playerId }, { id: playerId }],
+      },
+    });
+    if (!target) {
+      throw new NotFoundException('Player is not an active member of this team');
+    }
+
     if (
       team.captainId !== user.id &&
-      playerId !== user.id &&
+      target.playerId !== user.id &&
       user.role !== 'SUPER_ADMIN'
     ) {
       throw new ForbiddenException(
@@ -423,21 +431,18 @@ export class TeamsService {
       );
     }
 
-    if (playerId === team.captainId) {
+    // Judge the resolved row, not the raw param, so the captain's roster row id can't slip past.
+    if (target.playerId === team.captainId) {
       throw new BadRequestException(
         'Cannot remove the captain. Transfer captaincy first.',
       );
     }
 
-    await this.prisma.teamPlayer.updateMany({
-      where: { teamId, playerId },
+    await this.prisma.teamPlayer.update({
+      where: { id: target.id },
       data: { isActive: false },
     });
-
-    await this.prisma.team.update({
-      where: { id: teamId },
-      data: { playerCount: { decrement: 1 } },
-    });
+    await this.syncPlayerCount(teamId);
   }
 
   async transferCaptain(
@@ -481,68 +486,15 @@ export class TeamsService {
     });
   }
 
-  async approveRegistration(
-    tournamentTeamId: string,
-    user: User,
-  ) {
-    const tournamentTeam = await this.prisma.tournamentTeam.findUnique({
-      where: { id: tournamentTeamId },
-      include: { tournament: { include: { community: true } } },
+  /**
+   * playerCount is derived data, so it is recomputed from the roster instead of incremented or
+   * decremented. Repeating the call, or retrying after a crash, can never make it drift.
+   */
+  private async syncPlayerCount(teamId: string): Promise<number> {
+    const playerCount = await this.prisma.teamPlayer.count({
+      where: { teamId, isActive: true },
     });
-
-    if (!tournamentTeam) {
-      throw new NotFoundException('Registration not found');
-    }
-
-    if (
-      user.role !== 'SUPER_ADMIN' &&
-      user.role !== 'ADMIN' &&
-      (!tournamentTeam.tournament.community || tournamentTeam.tournament.community.createdById !== user.id)
-    ) {
-      throw new ForbiddenException(
-        'Only administrators can approve registrations',
-      );
-    }
-
-    return this.prisma.tournamentTeam.update({
-      where: { id: tournamentTeamId },
-      data: { status: RegistrationStatus.APPROVED },
-    });
-  }
-
-  async rejectRegistration(
-    tournamentTeamId: string,
-    user: User,
-  ) {
-    const tournamentTeam = await this.prisma.tournamentTeam.findUnique({
-      where: { id: tournamentTeamId },
-      include: { tournament: { include: { community: true } } },
-    });
-
-    if (!tournamentTeam) {
-      throw new NotFoundException('Registration not found');
-    }
-
-    if (
-      user.role !== 'SUPER_ADMIN' &&
-      user.role !== 'ADMIN' &&
-      (!tournamentTeam.tournament.community || tournamentTeam.tournament.community.createdById !== user.id)
-    ) {
-      throw new ForbiddenException(
-        'Only administrators can reject registrations',
-      );
-    }
-
-    const updated = await this.prisma.tournamentTeam.update({
-      where: { id: tournamentTeamId },
-      data: { status: RegistrationStatus.REJECTED },
-    });
-
-    await this.prisma.tournament.update({
-      where: { id: tournamentTeam.tournamentId },
-      data: { registeredTeams: { decrement: 1 } },
-    });
-
-    return updated;
+    await this.prisma.team.update({ where: { id: teamId }, data: { playerCount } });
+    return playerCount;
   }
 }

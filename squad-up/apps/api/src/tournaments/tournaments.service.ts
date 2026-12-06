@@ -3,12 +3,17 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Tournament, User } from '@prisma/client';
 import { TournamentStatus, RegistrationStatus, PaymentStatus } from '@squadup/types';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
 import { UpdateTournamentDto } from './dto/update-tournament.dto';
+
+// Tournaments have no per-event squad rule yet. This used to read `minTeams` (a team-count
+// setting) by mistake, which made the effective minimum 4.
+const MIN_SQUAD_SIZE = 5;
 
 @Injectable()
 export class TournamentsService {
@@ -362,11 +367,9 @@ export class TournamentsService {
       throw new NotFoundException('Team not found');
     }
 
-    // Validate minimum squad size (default minimum 5 players)
-    const requiredMinPlayers = tournament.minTeams || 5;
-    if (team.playerCount < requiredMinPlayers) {
+    if (team.playerCount < MIN_SQUAD_SIZE) {
       throw new BadRequestException(
-        `Squad size (${team.playerCount}) does not meet the minimum requirement (${requiredMinPlayers} players)`,
+        `Squad size (${team.playerCount}) does not meet the minimum requirement (${MIN_SQUAD_SIZE} players)`,
       );
     }
 
@@ -384,50 +387,62 @@ export class TournamentsService {
       },
     });
 
-    if (existing) {
-      if (existing.status === 'APPROVED') {
-        throw new BadRequestException(
-          'Team is already confirmed for this tournament',
-        );
-      }
+    // A rejected team may resubmit (its row is reused below); anything else is a duplicate.
+    if (existing && existing.status !== 'REJECTED') {
       throw new BadRequestException(
-        'Team registration has already been submitted and is currently pending admin confirmation',
+        existing.status === 'APPROVED'
+          ? 'Team is already confirmed for this tournament'
+          : 'Team registration has already been submitted and is currently pending admin confirmation',
       );
     }
 
-    // Create TournamentTeam in PENDING status (awaiting payment verification / manual admin confirmation)
-    const registration = await this.prisma.tournamentTeam.create({
-      data: {
-        tournamentId,
-        teamId,
-        status: 'PENDING',
-      },
-      include: {
-        team: { 
-          select: { 
-            id: true, 
-            name: true, 
-            logo: true, 
-            captain: { select: { id: true, name: true, email: true, phone: true } } 
-          } 
-        },
-        tournament: { select: { id: true, name: true, startDate: true, entryFee: true } },
-      },
-    });
+    // Registration and its invoice are written together: no registration without its payment row.
+    let registration;
+    try {
+      registration = await this.prisma.$transaction(async (tx) => {
+        const include = {
+          team: {
+            select: {
+              id: true,
+              name: true,
+              logo: true,
+              captain: { select: { id: true, name: true, email: true, phone: true } },
+            },
+          },
+          tournament: { select: { id: true, name: true, startDate: true, entryFee: true } },
+        };
+        const reg = existing
+          ? await tx.tournamentTeam.update({
+              where: { id: existing.id },
+              data: { status: 'PENDING' },
+              include,
+            })
+          : await tx.tournamentTeam.create({
+              data: { tournamentId, teamId, status: 'PENDING' },
+              include,
+            });
 
-    // If there is an entry fee, create a pending payment invoice
-    if (tournament.entryFee > 0) {
-      await this.prisma.payment.create({
-        data: {
-          userId: user.id,
-          tournamentId,
-          teamId,
-          amount: tournament.entryFee,
-          method: receipt ? 'BANK_TRANSFER' : 'CASH',
-          status: PaymentStatus.PENDING,
-          receipt: receipt || null,
-        },
+        if (tournament.entryFee > 0) {
+          await tx.payment.create({
+            data: {
+              userId: user.id,
+              tournamentId,
+              teamId,
+              amount: tournament.entryFee,
+              method: receipt ? 'BANK_TRANSFER' : 'CASH',
+              status: PaymentStatus.PENDING,
+              receipt: receipt || null,
+            },
+          });
+        }
+        return reg;
       });
+    } catch (err: any) {
+      // Two simultaneous submissions: the unique (tournamentId, teamId) index lets one win.
+      if (err?.code === 'P2002') {
+        throw new ConflictException('Team registration has already been submitted');
+      }
+      throw err;
     }
 
     return {
@@ -441,67 +456,52 @@ export class TournamentsService {
       throw new ForbiddenException('Only administrators can confirm tournament registrations');
     }
 
-    const tournament = await this.prisma.tournament.findUnique({
-      where: { id: tournamentId },
+    return this.prisma.$transaction(async (tx) => {
+      const tournament = await tx.tournament.findUnique({ where: { id: tournamentId } });
+      if (!tournament) {
+        throw new NotFoundException('Tournament not found');
+      }
+
+      const reg = await tx.tournamentTeam.findUnique({
+        where: { tournamentId_teamId: { tournamentId, teamId } },
+        include: {
+          team: { select: { id: true, name: true, logo: true } },
+          tournament: { select: { id: true, name: true } },
+        },
+      });
+      if (!reg) {
+        throw new NotFoundException('Registration record not found');
+      }
+      if (reg.status === 'APPROVED') {
+        return reg; // idempotent: confirming twice must not take a second seat
+      }
+
+      // Compare-and-set on the status: of two concurrent confirms only one wins the transition.
+      const claimed = await tx.tournamentTeam.updateMany({
+        where: { id: reg.id, status: reg.status },
+        data: { status: 'APPROVED' },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException('This registration was just changed by someone else. Reload and retry.');
+      }
+
+      // Take a seat atomically: the row lock makes "check capacity + increment" one step.
+      // Throwing here rolls back the status change above.
+      const seat = await tx.tournament.updateMany({
+        where: { id: tournamentId, registeredTeams: { lt: tournament.maxTeams } },
+        data: { registeredTeams: { increment: 1 } },
+      });
+      if (seat.count === 0) {
+        throw new BadRequestException('Cannot confirm: Tournament is already full');
+      }
+
+      await tx.payment.updateMany({
+        where: { tournamentId, teamId, status: 'PENDING' },
+        data: { status: 'PAID', paidAt: new Date() },
+      });
+
+      return { ...reg, status: 'APPROVED' };
     });
-
-    if (!tournament) {
-      throw new NotFoundException('Tournament not found');
-    }
-
-    const reg = await this.prisma.tournamentTeam.findUnique({
-      where: {
-        tournamentId_teamId: { tournamentId, teamId },
-      },
-      include: { team: true },
-    });
-
-    if (!reg) {
-      throw new NotFoundException('Registration record not found');
-    }
-
-    if (reg.status === 'APPROVED') {
-      return reg;
-    }
-
-    if (tournament.registeredTeams >= tournament.maxTeams) {
-      throw new BadRequestException('Cannot confirm: Tournament is already full');
-    }
-
-    // Update TournamentTeam to APPROVED
-    const updated = await this.prisma.tournamentTeam.update({
-      where: {
-        tournamentId_teamId: { tournamentId, teamId },
-      },
-      data: {
-        status: 'APPROVED',
-      },
-      include: {
-        team: { select: { id: true, name: true, logo: true } },
-        tournament: { select: { id: true, name: true } },
-      },
-    });
-
-    // Increment official registered teams count
-    await this.prisma.tournament.update({
-      where: { id: tournamentId },
-      data: { registeredTeams: { increment: 1 } },
-    });
-
-    // Mark corresponding pending payment as PAID
-    await this.prisma.payment.updateMany({
-      where: {
-        tournamentId,
-        teamId,
-        status: 'PENDING',
-      },
-      data: {
-        status: 'PAID',
-        paidAt: new Date(),
-      },
-    });
-
-    return updated;
   }
 
   async rejectRegistration(
@@ -513,46 +513,40 @@ export class TournamentsService {
       throw new ForbiddenException('Only administrators can reject tournament registrations');
     }
 
-    const reg = await this.prisma.tournamentTeam.findUnique({
-      where: {
-        tournamentId_teamId: { tournamentId, teamId },
-      },
-    });
-
-    if (!reg) {
-      throw new NotFoundException('Registration record not found');
-    }
-
-    const wasApproved = reg.status === 'APPROVED';
-
-    const updated = await this.prisma.tournamentTeam.update({
-      where: {
-        tournamentId_teamId: { tournamentId, teamId },
-      },
-      data: {
-        status: 'REJECTED',
-      },
-    });
-
-    if (wasApproved) {
-      await this.prisma.tournament.update({
-        where: { id: tournamentId },
-        data: { registeredTeams: { decrement: 1 } },
+    return this.prisma.$transaction(async (tx) => {
+      const reg = await tx.tournamentTeam.findUnique({
+        where: { tournamentId_teamId: { tournamentId, teamId } },
       });
-    }
+      if (!reg) {
+        throw new NotFoundException('Registration record not found');
+      }
+      if (reg.status === 'REJECTED') {
+        return reg; // idempotent: rejecting twice must not release a second seat
+      }
 
-    await this.prisma.payment.updateMany({
-      where: {
-        tournamentId,
-        teamId,
-        status: 'PENDING',
-      },
-      data: {
-        status: 'REJECTED',
-      },
+      const claimed = await tx.tournamentTeam.updateMany({
+        where: { id: reg.id, status: reg.status },
+        data: { status: 'REJECTED' },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException('This registration was just changed by someone else. Reload and retry.');
+      }
+
+      // Only an approved team was holding a seat. The `> 0` guard keeps legacy drift from going negative.
+      if (reg.status === 'APPROVED') {
+        await tx.tournament.updateMany({
+          where: { id: tournamentId, registeredTeams: { gt: 0 } },
+          data: { registeredTeams: { decrement: 1 } },
+        });
+      }
+
+      await tx.payment.updateMany({
+        where: { tournamentId, teamId, status: 'PENDING' },
+        data: { status: 'REJECTED' },
+      });
+
+      return { ...reg, status: 'REJECTED' };
     });
-
-    return updated;
   }
 
   async getPendingRegistrations(tournamentId?: string) {
