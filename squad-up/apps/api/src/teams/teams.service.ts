@@ -156,7 +156,7 @@ export class TeamsService {
       where: { id },
       include: {
         captain: {
-          select: { id: true, name: true, photo: true, phone: true },
+          select: { id: true, name: true, photo: true },
         },
         community: {
           select: { id: true, name: true, logo: true },
@@ -213,6 +213,12 @@ export class TeamsService {
       user.role !== 'ADMIN'
     ) {
       throw new ForbiddenException('Only the team captain can update the team');
+    }
+
+    // Verification is an admin decision; a captain must not be able to self-verify.
+    const isAdmin = user.role === 'SUPER_ADMIN' || user.role === 'ADMIN';
+    if (dto.isVerified !== undefined && !isAdmin) {
+      throw new ForbiddenException('Only administrators can verify a team');
     }
 
     return this.prisma.team.update({

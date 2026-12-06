@@ -3,6 +3,27 @@ import { PrismaService } from '../prisma/prisma.service';
 import { MatchesGateway } from './matches.gateway';
 import { MatchStatus, MatchEventType } from '@squadup/types';
 
+// Never `include: { player: true }`: that returns the whole User row, password hash included.
+const PUBLIC_USER = {
+  id: true,
+  name: true,
+  photo: true,
+  position: true,
+  jerseyNumber: true,
+} as const;
+
+// TeamPlayer without playerEmail (invited players are often not users yet).
+const PUBLIC_TEAM_PLAYER = {
+  id: true,
+  teamId: true,
+  playerId: true,
+  playerName: true,
+  jerseyNumber: true,
+  position: true,
+  isActive: true,
+  player: { select: PUBLIC_USER },
+} as const;
+
 @Injectable()
 export class MatchesService {
   constructor(
@@ -18,7 +39,7 @@ export class MatchesService {
         awayTeam: true,
         events: {
           include: {
-            player: true,
+            player: { select: PUBLIC_USER },
           },
         },
       },
@@ -30,11 +51,11 @@ export class MatchesService {
     const match = await this.prisma.match.findUnique({
       where: { id },
       include: {
-        homeTeam: { include: { players: { include: { player: true } } } },
-        awayTeam: { include: { players: { include: { player: true } } } },
+        homeTeam: { include: { players: { select: PUBLIC_TEAM_PLAYER } } },
+        awayTeam: { include: { players: { select: PUBLIC_TEAM_PLAYER } } },
         events: {
           include: {
-            player: true,
+            player: { select: PUBLIC_USER },
           },
           orderBy: { minute: 'asc' },
         },
@@ -188,8 +209,8 @@ export class MatchesService {
         notes: data.notes,
       },
       include: {
-        player: true,
-        teamPlayer: true,
+        player: { select: PUBLIC_USER },
+        teamPlayer: { select: PUBLIC_TEAM_PLAYER },
       },
     });
 

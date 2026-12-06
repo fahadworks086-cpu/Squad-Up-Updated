@@ -165,7 +165,7 @@ export class TournamentsService {
                 name: true,
                 logo: true,
                 captainId: true,
-                captain: { select: { id: true, name: true, email: true, phone: true } },
+                captain: { select: { id: true, name: true } },
               },
             },
           },
