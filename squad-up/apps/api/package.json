@@ -15,6 +15,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:push": "prisma db push",
     "prisma:studio": "prisma studio",
+    "prisma:postgres": "node scripts/prisma-postgres.js",
+    "deploy:db": "node scripts/prisma-postgres.js && prisma generate --schema prisma/schema.postgres.prisma && prisma db push --schema prisma/schema.postgres.prisma --skip-generate && ts-node prisma/seed.ts",
     "seed": "ts-node prisma/seed.ts",
     "test": "jest --config jest.config.js"
   },
