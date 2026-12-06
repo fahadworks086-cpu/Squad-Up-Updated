@@ -1,17 +1,35 @@
+databases:
+  - name: squadup-db
+    plan: free
+    databaseName: squadup
+    user: squadup
+
 services:
   - type: web
     name: squadup-api
     runtime: node
     plan: free
-    buildCommand: pnpm install --prod=false && pnpm --filter @squadup/api exec prisma generate && pnpm --filter @squadup/api exec prisma db push && pnpm build:api
+    # deploy:db switches Prisma to PostgreSQL, creates or updates the tables, and makes sure the admin account exists.
+    buildCommand: pnpm install --prod=false --frozen-lockfile && pnpm --filter @squadup/api run deploy:db && pnpm build:api
     startCommand: pnpm --filter @squadup/api start:prod
-    healthCheckPath: /api/docs
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
       - key: JWT_SECRET
         generateValue: true
-      - key: CORS_ORIGINS
-        value: "*"
       - key: DATABASE_URL
-        value: "file:./dev.db"
+        fromDatabase:
+          name: squadup-db
+          property: connectionString
+      # Exact web app address(es), comma separated, for example https://squadup.example.com
+      - key: CORS_ORIGINS
+        sync: false
+      # Number of proxies in front of the API, so rate limits see the real client address
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      # The first admin account. ADMIN_PASSWORD needs 12+ characters and is re-applied on every deploy.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

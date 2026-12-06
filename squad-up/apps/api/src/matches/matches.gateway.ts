@@ -10,6 +10,7 @@ import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma/prisma.service';
+import { corsOrigin } from '../common/cors';
 
 /** Socket.IO ids are checked loosely: uuids are 36 characters, so 64 leaves room. */
 const MAX_ID_LENGTH = 64;
@@ -17,7 +18,7 @@ const MAX_ROOMS_PER_SOCKET = 10;
 
 @WebSocketGateway({
   cors: {
-    origin: '*',
+    origin: corsOrigin,
   },
   namespace: 'matches',
 })

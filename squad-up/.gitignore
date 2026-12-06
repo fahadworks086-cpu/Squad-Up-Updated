@@ -21,3 +21,6 @@ coverage/
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
+
+# Generated for hosting (see apps/api/scripts/prisma-postgres.js)
+apps/api/prisma/schema.postgres.prisma
