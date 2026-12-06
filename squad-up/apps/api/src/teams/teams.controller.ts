@@ -143,38 +143,4 @@ export class TeamsController {
       data: await this.teamsService.transferCaptain(id, newCaptainId, user),
     };
   }
-
-  @Patch('registrations/:registrationId/approve')
-  @UseGuards(AuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Approve a team tournament registration' })
-  async approveRegistration(
-    @Param('registrationId', ParseUUIDPipe) registrationId: string,
-    @CurrentUser() user: User,
-  ) {
-    return {
-      success: true,
-      data: await this.teamsService.approveRegistration(
-        registrationId,
-        user,
-      ),
-    };
-  }
-
-  @Patch('registrations/:registrationId/reject')
-  @UseGuards(AuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Reject a team tournament registration' })
-  async rejectRegistration(
-    @Param('registrationId', ParseUUIDPipe) registrationId: string,
-    @CurrentUser() user: User,
-  ) {
-    return {
-      success: true,
-      data: await this.teamsService.rejectRegistration(
-        registrationId,
-        user,
-      ),
-    };
-  }
 }
