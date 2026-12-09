@@ -3,6 +3,9 @@ import { IsEmail, IsNotEmpty, IsString, Matches, MaxLength, MinLength } from 'cl
 import { ApiProperty } from '@nestjs/swagger';
 import { NAME_PATTERN, ProfileFieldsDto } from './profile-fields';
 
+/** At least 6 non-space characters, so blank or space-padded passwords are refused. */
+export const PASSWORD_PATTERN = /^(?:\s*\S){6}/;
+
 export class RegisterDto extends ProfileFieldsDto {
   @ApiProperty({ example: 'Test Player' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -24,5 +27,6 @@ export class RegisterDto extends ProfileFieldsDto {
   @IsString()
   @MinLength(8)
   @MaxLength(72)
+  @Matches(PASSWORD_PATTERN, { message: 'password must contain at least 6 characters that are not spaces' })
   password!: string;
 }
