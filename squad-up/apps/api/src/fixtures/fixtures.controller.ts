@@ -1,11 +1,13 @@
 import { GenerateFixturesDto } from './dto/generate-fixtures.dto';
 import { Controller, Get, Post, Body, Query, Param, UseGuards } from '@nestjs/common';
 import { FixturesService } from './fixtures.service';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { UserRole } from '@squadup/types';
 
+@ApiBearerAuth()
 @Controller('fixtures')
 @UseGuards(AuthGuard, RolesGuard)
 export class FixturesController {
