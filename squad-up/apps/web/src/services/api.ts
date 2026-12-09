@@ -37,6 +37,7 @@ api.interceptors.response.use(
 export const authApi = {
   login: (data: any) => api.post('/auth/login', data),
   register: (data: any) => api.post('/auth/register', data),
+  checkEmail: (email: string) => api.post('/auth/check-email', { email }),
   getMe: () => api.get('/auth/me'),
   updateProfile: (data: any) => api.put('/auth/me', data),
 };

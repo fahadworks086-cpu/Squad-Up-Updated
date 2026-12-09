@@ -64,6 +64,15 @@ export class AuthService {
     };
   }
 
+  /** True when no account uses this email. Emails are stored in lower case. */
+  async isEmailAvailable(email: string): Promise<boolean> {
+    const existing = await this.prisma.user.findUnique({
+      where: { email: email.trim().toLowerCase() },
+      select: { id: true },
+    });
+    return !existing;
+  }
+
   async register(dto: RegisterDto) {
     const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
     if (existing) {
