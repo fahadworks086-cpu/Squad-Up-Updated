@@ -2,6 +2,12 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MatchEventType } from '@squadup/types';
 
+// Since match events carry both playerId and teamPlayerId, the same event shows up under the user
+// and under their roster row. Count each event once.
+function uniqueEvents<T extends { id: string }>(events: T[]): T[] {
+  return [...new Map(events.map((e) => [e.id, e])).values()];
+}
+
 @Injectable()
 export class PlayersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -65,10 +71,10 @@ export class PlayersService {
 
     const formattedPlayers = users.map((user) => {
       // Aggregate match events and stats from both direct user relations and team player relations
-      const allEvents = [
+      const allEvents = uniqueEvents([
         ...(user.matchEvents || []),
         ...user.teamPlayers.flatMap((tp) => tp.matchEvents || []),
-      ];
+      ]);
 
       const allStats = user.teamPlayers.flatMap((tp) => tp.matchStats || []);
 
@@ -226,10 +232,10 @@ export class PlayersService {
     });
 
     if (user) {
-      const allEvents = [
+      const allEvents = uniqueEvents([
         ...(user.matchEvents || []),
         ...user.teamPlayers.flatMap(tp => tp.matchEvents || []),
-      ];
+      ]);
       const allStats = user.teamPlayers.flatMap(tp => tp.matchStats || []);
 
       const goals = allEvents.filter((e) => e.type === MatchEventType.GOAL).length;
