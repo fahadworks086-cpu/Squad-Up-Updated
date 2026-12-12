@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Put, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { User } from '@prisma/client';
 import { MatchesService } from './matches.service';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -10,6 +11,7 @@ import { UpdateMatchStatusDto } from './dto/update-match-status.dto';
 import { AddMatchEventDto } from './dto/add-match-event.dto';
 import { AssignRefereeDto } from './dto/assign-referee.dto';
 
+@ApiBearerAuth()
 @Controller('matches')
 @UseGuards(AuthGuard, RolesGuard)
 export class MatchesController {
