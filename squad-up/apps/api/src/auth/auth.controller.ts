@@ -17,6 +17,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { CheckEmailDto } from './dto/check-email.dto';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -51,6 +52,14 @@ export class AuthController {
   async register(@Body() dto: RegisterDto) {
     const result = await this.authService.register(dto);
     return { success: true, ...result };
+  }
+
+  @Post('check-email')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Tell the sign-up form early whether an email is already registered' })
+  @HttpCode(HttpStatus.OK)
+  async checkEmail(@Body() dto: CheckEmailDto) {
+    return { success: true, available: await this.authService.isEmailAvailable(dto.email) };
   }
 
   @Put('me')

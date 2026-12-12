@@ -7,6 +7,7 @@ import { Input } from '../../components/ui/Input';
 import { Card } from '../../components/ui/Card';
 import { triggerHaptic } from '../../lib/native';
 import { fileToBase64 } from '../../lib/utils';
+import { authApi } from '../../services/api';
 import { 
   Shield, 
   User, 
@@ -94,6 +95,7 @@ export default function SignupPage() {
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [error, setError] = useState('');
+  const [checkingEmail, setCheckingEmail] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -138,7 +140,7 @@ export default function SignupPage() {
     return Math.round((pace + shooting + passing + dribbling + defending + physical) / 6);
   };
 
-  const handleNextStep = () => {
+  const handleNextStep = async () => {
     setError('');
     triggerHaptic('light');
 
@@ -158,6 +160,21 @@ export default function SignupPage() {
       if (formData.password !== formData.confirmPassword) {
         setError('Passwords do not match');
         return;
+      }
+      // Ask the server now, so a taken email is reported here and not at the last step.
+      // If the check itself fails (offline, too many tries), carry on: sign-up still checks again.
+      setCheckingEmail(true);
+      try {
+        const res: any = await authApi.checkEmail(formData.email.trim().toLowerCase());
+        if (res?.available === false) {
+          triggerHaptic('error');
+          setError('An account with this email already exists. Try logging in instead.');
+          return;
+        }
+      } catch {
+        // continue
+      } finally {
+        setCheckingEmail(false);
       }
       setStep(2);
     } else if (step === 2) {
@@ -447,7 +464,7 @@ export default function SignupPage() {
               </div>
 
               <div className="flex justify-end pt-4 border-t border-border/40">
-                <Button variant="accent" onClick={handleNextStep} className="w-full sm:w-auto px-6">
+                <Button variant="accent" onClick={handleNextStep} isLoading={checkingEmail} className="w-full sm:w-auto px-6">
                   Next: Futsal Profile <ChevronRight size={18} className="ml-1" />
                 </Button>
               </div>
