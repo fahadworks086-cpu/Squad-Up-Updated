@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
+import { escapeHtml, oneLine, webBaseUrl } from './html';
 
 export interface TeamInvitationEmailOptions {
   to: string;
@@ -29,6 +30,9 @@ constructor(private readonly config: ConfigService) {
     });
   } else {
     this.logger.warn('SMTP_USER / SMTP_PASS not set. Emails are disabled.');
+  }
+  if (process.env.NODE_ENV === 'production' && !this.config.get<string>('WEB_URL')) {
+    this.logger.warn('WEB_URL is not set. Links in emails will point to http://localhost:5173.');
   }
 }
 
@@ -59,14 +63,50 @@ constructor(private readonly config: ConfigService) {
    */
   async sendTeamInvitationEmail(options: TeamInvitationEmailOptions): Promise<boolean> {
     if (!this.transporter) {
-      this.logger.warn(`Email disabled. Skipping invitation to ${options.to}.`);
+      this.logger.warn('Email disabled. Skipping team invitation.');
       return false;
     }
-    const { to, playerName, captainName, teamName, position, city } = options;
-    const formattedPos = this.formatPosition(position);
-    const appUrl = `http://localhost:5173/login?email=${encodeURIComponent(to)}`;
+    const { to } = options;
+    const { subject, text, html } = this.renderTeamInvitation(options);
 
-    const htmlContent = `
+    try {
+      const info = await this.transporter.sendMail({
+        from: `"SquadUp Team Invitations" <${this.fromAddress}>`,
+        to,
+        subject,
+        text,
+        html,
+      });
+      this.logger.log(`Invitation email sent. MessageId: ${info.messageId}`);
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`Failed to send invitation email: ${err.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Builds the invitation. Every value typed by a user is escaped here, because the captain who
+   * types them is not the person who receives the email.
+   */
+  renderTeamInvitation(options: TeamInvitationEmailOptions): { subject: string; text: string; html: string; appUrl: string } {
+    const { to } = options;
+    const playerNameRaw = oneLine(options.playerName, 100);
+    const captainNameRaw = oneLine(options.captainName, 100);
+    const teamNameRaw = oneLine(options.teamName, 100);
+    const formattedPosRaw = oneLine(this.formatPosition(options.position), 100);
+    const cityRaw = options.city ? oneLine(options.city, 100) : '';
+    const appUrlRaw = `${webBaseUrl({ WEB_URL: this.config.get<string>('WEB_URL') } as NodeJS.ProcessEnv)}/login?email=${encodeURIComponent(to)}`;
+
+    const playerName = escapeHtml(playerNameRaw);
+    const captainName = escapeHtml(captainNameRaw);
+    const teamName = escapeHtml(teamNameRaw);
+    const formattedPos = escapeHtml(formattedPosRaw);
+    const city = escapeHtml(cityRaw);
+    const toHtml = escapeHtml(to);
+    const appUrl = escapeHtml(appUrlRaw);
+
+    const html = `
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -141,7 +181,7 @@ constructor(private readonly config: ConfigService) {
                 <tr>
                   <td style="padding: 16px 18px;">
                     <p style="margin: 0; font-size: 14px; line-height: 1.5; color: #C9D1D9;">
-                      ✨ <strong style="color: #00FF66;">Seamless Auto-Join:</strong> Whenever you join or log into SquadUp using this email address (<strong style="color: #FFFFFF;">${to}</strong>), you will already be linked in <strong>${teamName}</strong> with full squad access!
+                      ✨ <strong style="color: #00FF66;">Seamless Auto-Join:</strong> Whenever you join or log into SquadUp using this email address (<strong style="color: #FFFFFF;">${toHtml}</strong>), you will already be linked in <strong>${teamName}</strong> with full squad access!
                     </p>
                   </td>
                 </tr>
@@ -185,43 +225,11 @@ constructor(private readonly config: ConfigService) {
 </html>
     `;
 
-    try {
-      this.logger.log(`Sending team invitation email to ${to} for team "${teamName}"...`);
-      const info = await this.transporter.sendMail({
-        from: `"SquadUp Team Invitations" <${this.fromAddress}>`,
-        to,
-        subject: `⚽ You've been drafted into ${teamName} on SquadUp!`,
-        text: `Hi ${playerName}! Captain ${captainName} has added you to ${teamName} as ${formattedPos}. Join or sign in at ${appUrl} with this email to access your team.`,
-        html: htmlContent,
-      });
-      this.logger.log(`Invitation email sent successfully to ${to}. MessageId: ${info.messageId}`);
-      return true;
-    } catch (err: any) {
-      this.logger.warn(`Failed to send invitation email to ${to}: ${err.message}`);
-      return false;
-    }
-  }
-
-  /**
-   * Send OTP Code Email
-   */
-  async sendOtpEmail(email: string, code: string): Promise<boolean> {
-    if (!this.transporter) {
-      this.logger.warn(`Email disabled. Skipping OTP to ${email}.`);
-      return false;
-    }
-    try {
-      await this.transporter.sendMail({
-        from: `"SquadUp Security" <${this.fromAddress}>`,
-        to: email,
-        subject: 'Your SquadUp Login Code',
-        text: `Your login code is: ${code}. It expires in 5 minutes.`,
-        html: `<h3>Your SquadUp Login Code</h3><p>Use the following code to complete your sign in:</p><h2>${code}</h2><p>This code expires in 5 minutes.</p>`,
-      });
-      return true;
-    } catch (err: any) {
-      this.logger.warn(`Failed to send OTP to ${email}: ${err.message}`);
-      return false;
-    }
+    return {
+      subject: `⚽ You've been drafted into ${teamNameRaw} on SquadUp!`,
+      text: `Hi ${playerNameRaw}! Captain ${captainNameRaw} has added you to ${teamNameRaw} as ${formattedPosRaw}. Join or sign in at ${appUrlRaw} with this email to access your team.`,
+      html,
+      appUrl: appUrlRaw,
+    };
   }
 }

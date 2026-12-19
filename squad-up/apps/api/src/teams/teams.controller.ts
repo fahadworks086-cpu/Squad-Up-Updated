@@ -20,6 +20,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { User } from '@prisma/client';
+import { Throttle } from '@nestjs/throttler';
 import { TeamsService } from './teams.service';
 import { CreateTeamDto } from './dto/create-team.dto';
 import { UpdateTeamDto } from './dto/update-team.dto';
@@ -102,6 +103,8 @@ export class TeamsController {
   }
 
   @Post(':id/players')
+  // Each add can send an email, so keep it from being used to spam.
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @UseGuards(AuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Add a player to the team' })

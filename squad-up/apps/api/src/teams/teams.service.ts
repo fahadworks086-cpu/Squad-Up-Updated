@@ -102,7 +102,7 @@ export class TeamsService {
             position: p.position,
             city: team.city || communityCity || 'Lahore',
           }).catch((err) => {
-            console.warn(`Could not dispatch team invite to ${normalizedEmail}:`, err.message);
+            console.warn(`Could not dispatch team invite: ${err.message}`);
           });
         }
       }
@@ -351,7 +351,7 @@ export class TeamsService {
           position: dto.position,
           city: team.city || team.community?.city,
         }).catch((err) => {
-          console.warn(`Could not dispatch team invite to ${normalizedEmail}:`, err.message);
+          console.warn(`Could not dispatch team invite: ${err.message}`);
         });
       }
 
@@ -388,7 +388,7 @@ export class TeamsService {
         position: dto.position,
         city: team.city || team.community?.city,
       }).catch((err) => {
-        console.warn(`Could not dispatch team invite to ${normalizedEmail}:`, err.message);
+        console.warn(`Could not dispatch team invite: ${err.message}`);
       });
     }
 
