@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { AnalyticsService } from './analytics.service';
 import { AuthGuard } from '../common/guards/auth.guard';
@@ -27,7 +27,13 @@ export class AnalyticsController {
   @ApiOperation({ summary: 'Get top goal scorers' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   async getTopScorers(@Query('limit') limit?: string) {
-    const limitNum = limit ? parseInt(limit, 10) : 10;
+    let limitNum = 10;
+    if (limit !== undefined && limit !== '') {
+      if (!/^\d+$/.test(limit)) {
+        throw new BadRequestException('limit must be a whole number');
+      }
+      limitNum = Math.min(Math.max(parseInt(limit, 10), 1), 50);
+    }
     return {
       success: true,
       data: await this.analyticsService.getTopScorers(limitNum),

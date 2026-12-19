@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { VenuesService } from './venues.service';
 import { CreateVenueDto } from './dto/create-venue.dto';
 import { UpdateVenueDto } from './dto/update-venue.dto';
@@ -24,7 +24,7 @@ export class VenuesController {
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string) {
+  async findOne(@Param('id', ParseUUIDPipe) id: string) {
     return {
       success: true,
       data: await this.venuesService.findOne(id),
@@ -40,7 +40,7 @@ export class VenuesController {
   }
 
   @Put(':id')
-  async update(@Param('id') id: string, @Body() body: UpdateVenueDto) {
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateVenueDto) {
     return {
       success: true,
       data: await this.venuesService.update(id, body),
@@ -48,7 +48,7 @@ export class VenuesController {
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string) {
+  async remove(@Param('id', ParseUUIDPipe) id: string) {
     await this.venuesService.remove(id);
     return {
       success: true,

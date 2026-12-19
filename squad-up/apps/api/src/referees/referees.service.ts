@@ -7,24 +7,21 @@ export class RefereesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(dto: CreateRefereeDto) {
+    const idOrEmail = dto.userId.trim();
+    const email = idOrEmail.includes('@') ? idOrEmail.toLowerCase() : null;
     let user = await this.prisma.user.findFirst({
-      where: {
-        OR: [
-          { id: dto.userId },
-          { email: dto.userId }
-        ]
-      }
+      where: email ? { email } : { id: idOrEmail },
     });
 
     if (!user) {
-      if (dto.userId.includes('@')) {
+      if (email) {
         // Auto-create user if email provided
         user = await this.prisma.user.create({
           data: {
-            email: dto.userId,
+            email,
             name: 'New Referee',
             role: 'REFEREE',
-            firebaseUid: dto.userId,
+            firebaseUid: email,
             password: '',
           },
         });
@@ -41,24 +38,33 @@ export class RefereesService {
       throw new ConflictException('Referee already exists for this user');
     }
 
-    return this.prisma.referee.create({
-      data: {
-        userId: user.id,
-        matchesOfficiated: dto.matchesOfficiated,
-        rating: dto.rating,
-        isSuspended: dto.isSuspended,
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            photo: true,
+    // Match routes only accept the REFEREE role, so a referee record on its own is not enough.
+    // Admins keep their role.
+    const needsRole = user.role === 'PLAYER' || user.role === 'CAPTAIN';
+    const [created] = await this.prisma.$transaction([
+      this.prisma.referee.create({
+        data: {
+          userId: user.id,
+          matchesOfficiated: dto.matchesOfficiated,
+          rating: dto.rating,
+          isSuspended: dto.isSuspended,
+        },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              photo: true,
+            },
           },
         },
-      },
-    });
+      }),
+      ...(needsRole
+        ? [this.prisma.user.update({ where: { id: user.id }, data: { role: 'REFEREE' } })]
+        : []),
+    ]);
+    return created;
   }
 
   async findAll() {
@@ -75,7 +81,7 @@ export class RefereesService {
     });
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, viewer?: { role: string }) {
     const referee = await this.prisma.referee.findUnique({
       where: { id },
       include: {
@@ -94,6 +100,11 @@ export class RefereesService {
       throw new NotFoundException(`Referee with ID ${id} not found`);
     }
 
+    // Only admins see a referee's email address.
+    if (!viewer || (viewer.role !== 'ADMIN' && viewer.role !== 'SUPER_ADMIN')) {
+      const { email: _email, ...publicUser } = referee.user;
+      return { ...referee, user: publicUser };
+    }
     return referee;
   }
 
@@ -106,8 +117,14 @@ export class RefereesService {
       throw new NotFoundException(`Referee with ID ${id} not found`);
     }
 
-    return this.prisma.referee.delete({
-      where: { id },
-    });
+    // Take the REFEREE role away again, unless the person is an admin or has since changed role.
+    const [deleted] = await this.prisma.$transaction([
+      this.prisma.referee.delete({ where: { id } }),
+      this.prisma.user.updateMany({
+        where: { id: referee.userId, role: 'REFEREE' },
+        data: { role: 'PLAYER' },
+      }),
+    ]);
+    return deleted;
   }
 }
