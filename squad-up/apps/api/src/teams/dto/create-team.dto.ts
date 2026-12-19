@@ -1,16 +1,23 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, IsOptional, IsUUID, IsArray, ValidateNested, IsNumber, IsEmail } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsString, IsNotEmpty, IsOptional, IsUUID, IsArray, ValidateNested, IsNumber, IsEmail, MaxLength, ArrayMaxSize } from 'class-validator';
+import { Type, Transform } from 'class-transformer';
+
+const blankToUndefined = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? (value.trim() === '' ? undefined : value.trim()) : value;
+
 
 export class CreateTeamPlayerDto {
   @ApiProperty({ example: 'Hamza Khan' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   name!: string;
 
   @ApiPropertyOptional({ example: 'player@example.com' })
+  @Transform(blankToUndefined)
   @IsOptional()
-  @IsString()
+  @IsEmail()
+  @MaxLength(254)
   email?: string;
 
   @ApiPropertyOptional({ example: 'PIVOT' })
@@ -63,6 +70,7 @@ export class CreateTeamDto {
   @ApiPropertyOptional({ type: () => [CreateTeamPlayerDto] })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(30)
   @ValidateNested({ each: true })
   @Type(() => CreateTeamPlayerDto)
   players?: CreateTeamPlayerDto[];

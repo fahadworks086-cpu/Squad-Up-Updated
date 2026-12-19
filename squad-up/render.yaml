@@ -22,6 +22,9 @@ services:
         fromDatabase:
           name: squadup-db
           property: connectionString
+      # Public address of the web app. Links inside emails point here, for example https://squadup.example.com
+      - key: WEB_URL
+        sync: false
       # Exact web app address(es), comma separated, for example https://squadup.example.com
       - key: CORS_ORIGINS
         sync: false
