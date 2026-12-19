@@ -116,7 +116,10 @@ export class MatchesGateway implements OnGatewayInit {
     this.server.to(`match_${matchId}`).emit('matchEvent', event);
   }
 
-  sendScoreUpdate(matchId: string, score: { homeScore: number; awayScore: number; status: string }) {
+  sendScoreUpdate(
+    matchId: string,
+    score: { homeScore: number; awayScore: number; status: string; clock?: unknown },
+  ) {
     this.server.to(`match_${matchId}`).emit('scoreUpdate', score);
   }
 }

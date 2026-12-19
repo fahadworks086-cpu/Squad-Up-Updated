@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { MatchesGateway } from './matches.gateway';
 import { MatchStatus, MatchEventType } from '@squadup/types';
 import { AddMatchEventDto } from './dto/add-match-event.dto';
+import { clockPayload, nextClock } from './match-clock';
 
 // Never `include: { player: true }`: that returns the whole User row, password hash included.
 const PUBLIC_USER = {
@@ -170,7 +171,7 @@ export class MatchesService {
       }
     }
 
-    const updateData: any = { status };
+    const updateData: any = { status, ...nextClock(match as any, status) };
     if (status === MatchStatus.LIVE && !match.startedAt) {
       updateData.startedAt = new Date();
       // Kickoff claims an unassigned match for the referee who started it.
@@ -223,6 +224,7 @@ export class MatchesService {
       homeScore: updated.homeScore,
       awayScore: updated.awayScore,
       status: updated.status,
+      clock: clockPayload(updated),
     });
 
     return updated;
@@ -336,6 +338,7 @@ export class MatchesService {
       homeScore: score.homeScore,
       awayScore: score.awayScore,
       status: score.status,
+      clock: clockPayload(score),
     });
     this.gateway.sendMatchEvent(id, event);
 
