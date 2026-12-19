@@ -9,6 +9,7 @@ import {
   UseGuards,
   ForbiddenException,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { UserRole } from '@squadup/types';
@@ -21,6 +22,17 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 const ELEVATED_ROLES: string[] = [UserRole.ADMIN, UserRole.SUPER_ADMIN];
+
+// Reads a page/limit query value: whole numbers only, clamped, 400 on junk instead of a 500.
+// (Query values are typed as strings on purpose: a number type makes the global pipe turn a missing value into NaN.)
+function intParam(name: string, raw: unknown, fallback: number, min: number, max: number): number {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n)) {
+    throw new BadRequestException(`${name} must be a whole number`);
+  }
+  return Math.min(Math.max(n, min), max);
+}
 
 @ApiTags('players')
 @ApiBearerAuth()
@@ -40,18 +52,23 @@ export class PlayersController {
   @ApiQuery({ name: 'position', required: false, type: String })
   @ApiQuery({ name: 'role', required: false, type: String })
   async findAll(
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
     @Query('search') search?: string,
     @Query('position') position?: string,
     @Query('role') role?: string,
+    @CurrentUser() viewer?: any,
   ) {
+    if (search && search.length > 100) {
+      throw new BadRequestException('search must be at most 100 characters');
+    }
     const result = await this.playersService.findAll(
-      page ? Number(page) : 1,
-      limit ? Number(limit) : 100,
+      intParam('page', page, 1, 1, 100000),
+      intParam('limit', limit, 100, 1, 250),
       search,
       position,
       role,
+      viewer,
     );
     return { success: true, ...result };
   }
@@ -99,8 +116,8 @@ export class PlayersController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a player by ID' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return { success: true, data: await this.playersService.findOne(id) };
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() viewer: any) {
+    return { success: true, data: await this.playersService.findOne(id, viewer) };
   }
 
   @Get(':id/stats')
@@ -121,13 +138,13 @@ export class PlayersController {
   @ApiQuery({ name: 'limit', required: false, type: Number })
   async getMatches(
     @Param('id', ParseUUIDPipe) id: string,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
     const result = await this.playersService.getMatches(
       id,
-      page ? Number(page) : 1,
-      limit ? Number(limit) : 20,
+      intParam('page', page, 1, 1, 100000),
+      intParam('limit', limit, 20, 1, 100),
     );
     return { success: true, ...result };
   }

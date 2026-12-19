@@ -8,18 +8,41 @@ function uniqueEvents<T extends { id: string }>(events: T[]): T[] {
   return [...new Map(events.map((e) => [e.id, e])).values()];
 }
 
+type Viewer = { id: string; role: string } | undefined;
+
+const ELEVATED = ['ADMIN', 'SUPER_ADMIN'];
+// Fields only the player themself and admins may see.
+const PRIVATE_FIELDS = ['email', 'phone', 'dateOfBirth', 'isSuspended', 'totalPayments', 'totalQuickMatches'] as const;
+
+function canSeePrivate(viewer: Viewer, targetId: string): boolean {
+  return !!viewer && (ELEVATED.includes(viewer.role) || viewer.id === targetId);
+}
+
+function stripPrivate<T extends Record<string, any>>(record: T, viewer: Viewer, targetId: string): T {
+  if (canSeePrivate(viewer, targetId)) return record;
+  const copy: Record<string, any> = { ...record };
+  for (const f of PRIVATE_FIELDS) delete copy[f];
+  return copy as T;
+}
+
+// SQLite (dev/tests) has no `mode`; Postgres needs it for case-insensitive search.
+const ci: { mode?: 'insensitive' } = /^postgres/i.test(process.env.DATABASE_URL || '') ? { mode: 'insensitive' } : {};
+
 @Injectable()
 export class PlayersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(page = 1, limit = 100, search?: string, position?: string, role?: string) {
+  async findAll(page = 1, limit = 100, search?: string, position?: string, role?: string, viewer?: Viewer) {
     const where: any = {};
     if (search) {
+      // Searching by email or phone would reveal them, so only admins may.
+      const isAdmin = !!viewer && ELEVATED.includes(viewer.role);
       where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { city: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } },
-        { phone: { contains: search, mode: 'insensitive' } },
+        { name: { contains: search, ...ci } },
+        { city: { contains: search, ...ci } },
+        ...(isAdmin
+          ? [{ email: { contains: search, ...ci } }, { phone: { contains: search, ...ci } }]
+          : []),
       ];
     }
     if (position && position !== 'ALL') {
@@ -87,7 +110,7 @@ export class PlayersService {
       const avgRating =
         allStats.length > 0
           ? (allStats.reduce((acc, s) => acc + s.rating, 0) / allStats.length).toFixed(1)
-          : '8.5';
+          : null;
 
       const primaryTeam = user.teamPlayers[0]?.team || null;
       const allTeams = user.teamPlayers.map((tp) => ({
@@ -102,22 +125,22 @@ export class PlayersService {
 
       const clubs = user.communityMembers.map((cm) => cm.community);
 
-      return {
+      return stripPrivate({
         id: user.id,
         name: user.name || 'Unknown Player',
         email: user.email || null,
         phone: user.phone || null,
         photo: user.photo || null,
         role: user.role,
-        city: user.city || 'Lahore',
-        country: user.country || 'Pakistan',
+        city: user.city || null,
+        country: user.country || null,
         bio: user.bio || '',
         preferredFoot: user.preferredFoot || 'RIGHT',
-        position: user.position || user.teamPlayers[0]?.position || 'PIVOT',
-        height: user.height || 175,
-        weight: user.weight || 70,
+        position: user.position || user.teamPlayers[0]?.position || null,
+        height: user.height || null,
+        weight: user.weight || null,
         dateOfBirth: user.dateOfBirth || null,
-        jerseyNumber: user.jerseyNumber || user.teamPlayers[0]?.jerseyNumber || 10,
+        jerseyNumber: user.jerseyNumber || user.teamPlayers[0]?.jerseyNumber || null,
         instagram: user.instagram || null,
         facebook: user.facebook || null,
         isVerified: user.isVerified,
@@ -140,7 +163,7 @@ export class PlayersService {
           avgRating,
           matchesPlayed: allStats.length || user.teamPlayers.length,
         },
-      };
+      }, viewer, user.id);
     });
 
     return {
@@ -174,7 +197,7 @@ export class PlayersService {
     });
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, viewer?: Viewer) {
     const player = await this.prisma.user.findUnique({
       where: { id },
       select: {
@@ -212,7 +235,7 @@ export class PlayersService {
       throw new NotFoundException('Player not found');
     }
 
-    return player;
+    return stripPrivate(player, viewer, player.id);
   }
 
   async getStats(playerId: string) {
@@ -246,7 +269,7 @@ export class PlayersService {
       const potms = allStats.filter((s) => s.isPotm).length;
       const avgRating = allStats.length > 0
         ? (allStats.reduce((acc, s) => acc + s.rating, 0) / allStats.length).toFixed(1)
-        : '8.5';
+        : null;
 
       return {
         playerId,
@@ -293,7 +316,7 @@ export class PlayersService {
     const potms = stats.filter((s) => s.isPotm).length;
     const avgRating = stats.length > 0
       ? (stats.reduce((acc, s) => acc + s.rating, 0) / stats.length).toFixed(1)
-      : '8.5';
+      : null;
 
     return {
       playerId,
