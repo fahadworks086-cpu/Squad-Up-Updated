@@ -17,6 +17,7 @@ import { CreateRefereeDto } from './dto/create-referee.dto';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 @ApiTags('referees')
 @ApiBearerAuth()
@@ -42,8 +43,8 @@ export class RefereesController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a referee by ID' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return { success: true, data: await this.refereesService.findOne(id) };
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() viewer: any) {
+    return { success: true, data: await this.refereesService.findOne(id, viewer) };
   }
 
   @Delete(':id')

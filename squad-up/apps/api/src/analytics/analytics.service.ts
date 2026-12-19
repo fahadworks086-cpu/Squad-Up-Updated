@@ -13,6 +13,7 @@ export class AnalyticsService {
       totalPlayers,
       payments,
       pendingRegistrationsList,
+      pendingRegistrationsCount,
       recentPayments,
     ] = await Promise.all([
       this.prisma.community.count(),
@@ -50,7 +51,9 @@ export class AnalyticsService {
           },
         },
         orderBy: { registeredAt: 'desc' },
+        take: 200,
       }),
+      this.prisma.tournamentTeam.count({ where: { status: 'PENDING' } }),
       this.prisma.payment.findMany({
         take: 5,
         orderBy: { createdAt: 'desc' },
@@ -61,15 +64,23 @@ export class AnalyticsService {
       }),
     ]);
 
-    const enrichedPendingRegistrations = await Promise.all(
-      pendingRegistrationsList.map(async (item) => {
-        const payment = await this.prisma.payment.findFirst({
-          where: {
-            tournamentId: item.tournamentId,
-            teamId: item.teamId,
-          },
-          orderBy: { createdAt: 'desc' },
-        });
+    // One query for all the latest payments instead of one query per registration.
+    const latestPayment = new Map<string, any>();
+    if (pendingRegistrationsList.length > 0) {
+      const related = await this.prisma.payment.findMany({
+        where: {
+          OR: pendingRegistrationsList.map((r) => ({ tournamentId: r.tournamentId, teamId: r.teamId })),
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      for (const p of related) {
+        const key = `${p.tournamentId}:${p.teamId}`;
+        if (!latestPayment.has(key)) latestPayment.set(key, p); // newest first, keep the first
+      }
+    }
+
+    const enrichedPendingRegistrations = pendingRegistrationsList.map((item) => {
+        const payment = latestPayment.get(`${item.tournamentId}:${item.teamId}`);
 
         return {
           id: item.id,
@@ -90,8 +101,7 @@ export class AnalyticsService {
               }
             : null,
         };
-      }),
-    );
+      });
 
     const recentActivity = [
       ...enrichedPendingRegistrations.slice(0, 4).map((r) => ({
@@ -115,7 +125,7 @@ export class AnalyticsService {
       totalTeams,
       totalPlayers,
       revenue: payments._sum.amount || 0,
-      pendingRegistrationsCount: enrichedPendingRegistrations.length,
+      pendingRegistrationsCount,
       pendingRegistrations: enrichedPendingRegistrations,
       recentActivity,
     };
@@ -124,7 +134,8 @@ export class AnalyticsService {
   async getTopScorers(limit: number = 10) {
     const scorers = await this.prisma.matchEvent.groupBy({
       by: ['teamPlayerId'],
-      where: { type: 'GOAL' },
+      // Goals without a roster player (for example older records) cannot be ranked.
+      where: { type: 'GOAL', teamPlayerId: { not: null } },
       _count: {
         id: true,
       },
@@ -139,9 +150,11 @@ export class AnalyticsService {
     const teamPlayerIds = scorers.map((s) => s.teamPlayerId).filter(Boolean) as string[];
     const teamPlayers = await this.prisma.teamPlayer.findMany({
       where: { id: { in: teamPlayerIds } },
-      include: {
-        player: true,
-        team: true,
+      select: {
+        id: true,
+        playerName: true,
+        player: { select: { name: true } },
+        team: { select: { id: true, name: true, logo: true } },
       },
     });
 

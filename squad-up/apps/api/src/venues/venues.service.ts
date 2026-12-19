@@ -1,6 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { Venue } from '@squadup/types';
 
 @Injectable()
 export class VenuesService {
@@ -41,18 +40,21 @@ export class VenuesService {
 
   async update(id: string, data: any): Promise<any> {
     await this.findOne(id);
+    // An explicit null (for example name: null) used to reach the database and fail with a 500.
+    // Leaving a field out or sending null both mean "keep the current value".
+    const keep = (v: unknown) => (v === null ? undefined : v);
     return this.prisma.venue.update({
       where: { id },
       data: {
-        name: data.name,
-        address: data.address,
-        price: data.price,
+        name: keep(data.name),
+        address: keep(data.address),
+        price: keep(data.price),
         availableTimes: data.availableTimes ? JSON.stringify(data.availableTimes) : undefined,
         photos: data.photos ? JSON.stringify(data.photos) : undefined,
-        mapUrl: data.mapUrl,
-        capacity: data.capacity,
-        hasParking: data.hasParking,
-        communityId: data.communityId,
+        mapUrl: keep(data.mapUrl),
+        capacity: keep(data.capacity),
+        hasParking: keep(data.hasParking),
+        communityId: keep(data.communityId),
       },
     });
   }
