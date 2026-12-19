@@ -36,7 +36,22 @@ export default function MatchCenterPage() {
   const [awayScore, setAwayScore] = useState(0);
   const [events, setEvents] = useState<any[]>([]);
 
-  // Timer state
+  // Timer state. The server owns the clock: `seconds` already played, `runningSince` (server time in ms,
+  // null while stopped) and `offsetMs` (server time minus this computer's time) keep every screen in step.
+  const [clock, setClock] = useState<{ seconds: number; runningSince: number | null; offsetMs: number }>({
+    seconds: 0,
+    runningSince: null,
+    offsetMs: 0,
+  });
+  const applyClock = (c: any) => {
+    if (!c || typeof c.seconds !== 'number') return;
+    const serverNow = Date.parse(c.serverNow);
+    setClock({
+      seconds: c.seconds,
+      runningSince: c.runningSince ? Date.parse(c.runningSince) : null,
+      offsetMs: Number.isFinite(serverNow) ? serverNow - Date.now() : 0,
+    });
+  };
   const [totalSeconds, setTotalSeconds] = useState(0);
   const matchMinutes = Math.floor(totalSeconds / 60);
   const matchSeconds = totalSeconds % 60;
@@ -60,42 +75,20 @@ export default function MatchCenterPage() {
       setHomeScore(match.homeScore);
       setAwayScore(match.awayScore);
       setEvents(match.events || []);
+      applyClock(match.clock);
     }
   }, [match]);
 
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
-    
-    const storedBase = localStorage.getItem(`match_${id}_baseTime`);
-    const storedAccumulated = localStorage.getItem(`match_${id}_accumulatedSeconds`) || '0';
-    const accumulated = parseInt(storedAccumulated, 10);
-    
-    if (liveStatus === MatchStatus.LIVE || liveStatus === MatchStatus.EXTRA_TIME) {
-      if (!storedBase) {
-        localStorage.setItem(`match_${id}_baseTime`, Date.now().toString());
-      }
-      
-      interval = setInterval(() => {
-        const base = parseInt(localStorage.getItem(`match_${id}_baseTime`) || Date.now().toString(), 10);
-        const acc = parseInt(localStorage.getItem(`match_${id}_accumulatedSeconds`) || '0', 10);
-        const elapsed = Math.floor((Date.now() - base) / 1000);
-        setTotalSeconds(acc + elapsed);
-      }, 1000);
-    } else {
-      if (storedBase) {
-         const base = parseInt(storedBase, 10);
-         const elapsed = Math.floor((Date.now() - base) / 1000);
-         const newAcc = accumulated + elapsed;
-         localStorage.setItem(`match_${id}_accumulatedSeconds`, newAcc.toString());
-         localStorage.removeItem(`match_${id}_baseTime`);
-         setTotalSeconds(newAcc);
-      } else {
-         setTotalSeconds(accumulated);
-      }
-    }
-    
+    const compute = () =>
+      clock.runningSince === null
+        ? clock.seconds
+        : clock.seconds + Math.max(0, Math.floor((Date.now() + clock.offsetMs - clock.runningSince) / 1000));
+    setTotalSeconds(compute());
+    if (clock.runningSince === null) return;
+    const interval = setInterval(() => setTotalSeconds(compute()), 1000);
     return () => clearInterval(interval);
-  }, [liveStatus, id]);
+  }, [clock]);
 
   useEffect(() => {
     if (!id) return;
@@ -124,6 +117,7 @@ export default function MatchCenterPage() {
       setHomeScore(data.homeScore);
       setAwayScore(data.awayScore);
       setLiveStatus(data.status);
+      applyClock(data.clock);
     });
 
     s.on('matchEvent', (newEvent: any) => {
@@ -147,7 +141,8 @@ export default function MatchCenterPage() {
   const executeUpdateStatus = async (status: MatchStatus, potmId?: string) => {
     try {
       if (!id) return;
-      await matchesApi.updateStatus(id, status, potmId);
+      const res: any = await matchesApi.updateStatus(id, status, potmId);
+      applyClock(res?.data?.clock);
       // Let websocket handle the state update if it works, but optimistically update here just in case
       setLiveStatus(status);
       addToast({ title: `Match status updated to ${status}`, type: 'success' });

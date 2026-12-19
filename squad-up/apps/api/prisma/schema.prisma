@@ -265,6 +265,10 @@ model Match {
   scheduledAt  DateTime
   startedAt    DateTime?
   endedAt      DateTime?
+  // Match clock, kept on the server so every screen shows the same time.
+  // clockSeconds is the time already played; clockStartedAt is set while the clock is running.
+  clockSeconds   Int       @default(0)
+  clockStartedAt DateTime?
   createdAt    DateTime    @default(now())
 
   // Relations

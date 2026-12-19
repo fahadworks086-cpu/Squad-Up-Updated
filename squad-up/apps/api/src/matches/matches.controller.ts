@@ -10,6 +10,7 @@ import { UserRole } from '@squadup/types';
 import { UpdateMatchStatusDto } from './dto/update-match-status.dto';
 import { AddMatchEventDto } from './dto/add-match-event.dto';
 import { AssignRefereeDto } from './dto/assign-referee.dto';
+import { clockPayload } from './match-clock';
 
 @ApiBearerAuth()
 @Controller('matches')
@@ -27,9 +28,10 @@ export class MatchesController {
 
   @Get(':id')
   async findOne(@Param('id', ParseUUIDPipe) id: string) {
+    const match = await this.matchesService.findOne(id);
     return {
       success: true,
-      data: await this.matchesService.findOne(id),
+      data: { ...match, clock: clockPayload(match as any) },
     };
   }
 
@@ -40,9 +42,10 @@ export class MatchesController {
     @Body() dto: UpdateMatchStatusDto,
     @CurrentUser() user: User,
   ) {
+    const updated = await this.matchesService.updateStatus(id, dto.status, dto.potmTeamPlayerId, user);
     return {
       success: true,
-      data: await this.matchesService.updateStatus(id, dto.status, dto.potmTeamPlayerId, user),
+      data: { ...updated, clock: clockPayload(updated) },
     };
   }
 
